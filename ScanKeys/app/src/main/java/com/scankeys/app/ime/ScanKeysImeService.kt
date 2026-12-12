@@ -3,20 +3,29 @@ package com.scankeys.app.ime
 import android.Manifest
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -38,6 +47,7 @@ import com.scankeys.app.ui.components.QwertyKeyboard
 import com.scankeys.app.ui.components.SymbolsKeyboard
 import com.scankeys.app.ui.components.TopUtilityBar
 import com.scankeys.app.ui.scanner.InlineScannerPanel
+import com.scankeys.app.ui.theme.KeyboardBaseTheme
 import com.scankeys.app.ui.theme.SBoardTheme
 import com.scankeys.app.ui.theme.SBoardThemeConfig
 import com.scankeys.app.ui.theme.ScanKeysTheme
@@ -116,6 +126,7 @@ class ScanKeysImeService :
             decorView.setViewTreeViewModelStoreOwner(this)
             decorView.setViewTreeSavedStateRegistryOwner(this)
         }
+        syncImeNavigationBar(themePreferences.config.value)
 
         return ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@ScanKeysImeService)
@@ -125,6 +136,9 @@ class ScanKeysImeService :
 
             setContent {
                 val themeConfig by themePreferences.config.collectAsState()
+                LaunchedEffect(themeConfig.baseTheme) {
+                    syncImeNavigationBar(themeConfig)
+                }
                 ScanKeysTheme(config = themeConfig) {
                     val state by uiState.collectAsState()
                     ScanKeysImeContent(state = state, themeConfig = themeConfig)
@@ -138,6 +152,7 @@ class ScanKeysImeService :
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         themePreferences.refresh()
+        syncImeNavigationBar(themePreferences.config.value)
         refreshCameraPermission()
         clearSuggestions()
     }
@@ -201,10 +216,23 @@ class ScanKeysImeService :
         }
     }
 
+    private fun syncImeNavigationBar(config: SBoardThemeConfig) {
+        val imeWindow = window?.window ?: return
+        @Suppress("DEPRECATION")
+        imeWindow.navigationBarColor = config.baseTheme.background.toArgb()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            imeWindow.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(imeWindow, imeWindow.decorView).apply {
+            isAppearanceLightNavigationBars = (config.baseTheme == KeyboardBaseTheme.WHITE)
+        }
+    }
+
     private fun observeThemePreferences() {
         serviceScope.launch {
             themePreferences.config.collect { config ->
                 actionHandler.hapticEnabled = config.hapticEnabled
+                syncImeNavigationBar(config)
                 _uiState.update { state ->
                     state.copy(
                         isManualScanMode = config.defaultManualScan,
@@ -432,11 +460,13 @@ class ScanKeysImeService :
         themeConfig: SBoardThemeConfig
     ) {
         val colors = SBoardTheme.colors
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomChinHeight = maxOf(navBarBottom, 36.dp)
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.background)
-                .navigationBarsPadding()
         ) {
             TopUtilityBar(
                 isScannerActive = state.mode == KeyboardMode.SCANNER,
@@ -600,6 +630,13 @@ class ScanKeysImeService :
                     }
                 }
             }
+
+            // Dedicated chin strip so the system dismiss chevron (v) never overlaps keys or scanner controls
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(bottomChinHeight)
+            )
         }
     }
 }
