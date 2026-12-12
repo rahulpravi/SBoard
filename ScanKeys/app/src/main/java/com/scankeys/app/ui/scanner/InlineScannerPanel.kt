@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material3.Button
@@ -59,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
-import com.scankeys.app.ui.theme.ScanKeysColors
+import com.scankeys.app.ui.theme.SBoardTheme
 import java.util.concurrent.Executors
 
 /**
@@ -182,46 +181,23 @@ fun InlineScannerPanel(
         }
     }
 
+    val colors = SBoardTheme.colors
+
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .background(ScanKeysColors.Background)
+            .fillMaxWidth()
+            .height(220.dp)
+            .background(colors.background)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        // Scanner controls top bar: Close, Auto/Manual toggle, Auto-Enter toggle, Flashlight
+        // Scanner controls row: Auto/Manual toggle, Auto-Enter toggle, and Flashlight
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp),
+                .height(34.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Surface(
-                onClick = onClose,
-                shape = RoundedCornerShape(50),
-                color = ScanKeysColors.AccentOrange,
-                modifier = Modifier.height(30.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close scanner",
-                        tint = ScanKeysColors.TextPrimary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Close",
-                        color = ScanKeysColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -230,12 +206,12 @@ fun InlineScannerPanel(
                 Surface(
                     onClick = onToggleManualScanMode,
                     shape = RoundedCornerShape(50),
-                    color = if (isManualScanMode) ScanKeysColors.KeyPressed else ScanKeysColors.KeySurface,
+                    color = if (isManualScanMode) colors.keyPressed else colors.keySurface,
                     border = BorderStroke(
                         1.dp,
-                        if (isManualScanMode) ScanKeysColors.AccentOrange else ScanKeysColors.ChipBorder
+                        if (isManualScanMode) colors.accent else colors.chipBorder
                     ),
-                    modifier = Modifier.height(30.dp)
+                    modifier = Modifier.height(28.dp)
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 10.dp),
@@ -244,9 +220,9 @@ fun InlineScannerPanel(
                         Text(
                             text = if (isManualScanMode) "Manual" else "Auto",
                             color = if (isManualScanMode) {
-                                ScanKeysColors.TextPrimary
+                                colors.textPrimary
                             } else {
-                                ScanKeysColors.TextSecondary
+                                colors.textSecondary
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -258,12 +234,12 @@ fun InlineScannerPanel(
                 Surface(
                     onClick = onToggleAutoEnter,
                     shape = RoundedCornerShape(50),
-                    color = if (autoEnterEnabled) ScanKeysColors.KeyPressed else ScanKeysColors.KeySurface,
+                    color = if (autoEnterEnabled) colors.keyPressed else colors.keySurface,
                     border = BorderStroke(
                         1.dp,
-                        if (autoEnterEnabled) ScanKeysColors.AccentOrange else ScanKeysColors.ChipBorder
+                        if (autoEnterEnabled) colors.accent else colors.chipBorder
                     ),
-                    modifier = Modifier.height(30.dp)
+                    modifier = Modifier.height(28.dp)
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 10.dp),
@@ -272,35 +248,35 @@ fun InlineScannerPanel(
                         Text(
                             text = if (autoEnterEnabled) "Auto-Enter: ON" else "Auto-Enter",
                             color = if (autoEnterEnabled) {
-                                ScanKeysColors.TextPrimary
+                                colors.textPrimary
                             } else {
-                                ScanKeysColors.TextSecondary
+                                colors.textSecondary
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
                 }
+            }
 
-                IconButton(
-                    onClick = onToggleFlashlight,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = if (flashlightEnabled) {
-                            Icons.Rounded.FlashlightOn
-                        } else {
-                            Icons.Rounded.FlashlightOff
-                        },
-                        contentDescription = "Toggle flashlight",
-                        tint = if (flashlightEnabled) {
-                            ScanKeysColors.AccentOrange
-                        } else {
-                            ScanKeysColors.TextSecondary
-                        },
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+            IconButton(
+                onClick = onToggleFlashlight,
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = if (flashlightEnabled) {
+                        Icons.Rounded.FlashlightOn
+                    } else {
+                        Icons.Rounded.FlashlightOff
+                    },
+                    contentDescription = "Toggle flashlight",
+                    tint = if (flashlightEnabled) {
+                        colors.accent
+                    } else {
+                        colors.textSecondary
+                    },
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
 
@@ -318,6 +294,7 @@ fun InlineScannerPanel(
             )
 
             ScannerFrameOverlay(
+                accentColor = colors.accent,
                 isTargetLocked = isManualScanMode && !pendingManualCode.isNullOrBlank(),
                 modifier = Modifier.fillMaxSize()
             )
@@ -342,6 +319,7 @@ private fun ManualCaptureBar(
     onCaptureClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     val hasTarget = !pendingCode.isNullOrBlank()
 
     Row(
@@ -350,10 +328,10 @@ private fun ManualCaptureBar(
     ) {
         Surface(
             shape = RoundedCornerShape(50),
-            color = ScanKeysColors.Background.copy(alpha = 0.90f),
+            color = colors.background.copy(alpha = 0.92f),
             border = BorderStroke(
                 width = 1.dp,
-                color = if (hasTarget) ScanKeysColors.AccentOrange else ScanKeysColors.ChipBorder
+                color = if (hasTarget) colors.accent else colors.chipBorder
             ),
             modifier = Modifier
                 .weight(1f)
@@ -367,7 +345,7 @@ private fun ManualCaptureBar(
             ) {
                 Text(
                     text = pendingCode ?: "Aim at a code...",
-                    color = if (hasTarget) ScanKeysColors.TextPrimary else ScanKeysColors.TextSecondary,
+                    color = if (hasTarget) colors.textPrimary else colors.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = if (hasTarget) FontWeight.Medium else FontWeight.Normal,
                     maxLines = 1,
@@ -382,7 +360,7 @@ private fun ManualCaptureBar(
             onClick = onCaptureClick,
             enabled = hasTarget,
             shape = RoundedCornerShape(50),
-            color = if (hasTarget) ScanKeysColors.AccentOrange else ScanKeysColors.KeySurface,
+            color = if (hasTarget) colors.accent else colors.keySurface,
             modifier = Modifier.height(36.dp)
         ) {
             Box(
@@ -391,7 +369,7 @@ private fun ManualCaptureBar(
             ) {
                 Text(
                     text = "Capture",
-                    color = if (hasTarget) ScanKeysColors.TextPrimary else ScanKeysColors.TextSecondary,
+                    color = if (hasTarget) colors.onAccent else colors.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -402,6 +380,7 @@ private fun ManualCaptureBar(
 
 @Composable
 private fun ScannerFrameOverlay(
+    accentColor: Color,
     isTargetLocked: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -426,26 +405,24 @@ private fun ScannerFrameOverlay(
             style = Stroke(width = 1.dp.toPx())
         )
 
-        val accent = Color(0xFFFF5722)
-
         // Top-left corner
-        drawLine(accent, Offset(left, top + cornerLength), Offset(left, top), strokeWidth, StrokeCap.Round)
-        drawLine(accent, Offset(left, top), Offset(left + cornerLength, top), strokeWidth, StrokeCap.Round)
+        drawLine(accentColor, Offset(left, top + cornerLength), Offset(left, top), strokeWidth, StrokeCap.Round)
+        drawLine(accentColor, Offset(left, top), Offset(left + cornerLength, top), strokeWidth, StrokeCap.Round)
 
         // Top-right corner
-        drawLine(accent, Offset(right - cornerLength, top), Offset(right, top), strokeWidth, StrokeCap.Round)
-        drawLine(accent, Offset(right, top), Offset(right, top + cornerLength), strokeWidth, StrokeCap.Round)
+        drawLine(accentColor, Offset(right - cornerLength, top), Offset(right, top), strokeWidth, StrokeCap.Round)
+        drawLine(accentColor, Offset(right, top), Offset(right, top + cornerLength), strokeWidth, StrokeCap.Round)
 
         // Bottom-left corner
-        drawLine(accent, Offset(left, bottom - cornerLength), Offset(left, bottom), strokeWidth, StrokeCap.Round)
-        drawLine(accent, Offset(left, bottom), Offset(left + cornerLength, bottom), strokeWidth, StrokeCap.Round)
+        drawLine(accentColor, Offset(left, bottom - cornerLength), Offset(left, bottom), strokeWidth, StrokeCap.Round)
+        drawLine(accentColor, Offset(left, bottom), Offset(left + cornerLength, bottom), strokeWidth, StrokeCap.Round)
 
         // Bottom-right corner
-        drawLine(accent, Offset(right - cornerLength, bottom), Offset(right, bottom), strokeWidth, StrokeCap.Round)
-        drawLine(accent, Offset(right, bottom - cornerLength), Offset(right, bottom), strokeWidth, StrokeCap.Round)
+        drawLine(accentColor, Offset(right - cornerLength, bottom), Offset(right, bottom), strokeWidth, StrokeCap.Round)
+        drawLine(accentColor, Offset(right, bottom - cornerLength), Offset(right, bottom), strokeWidth, StrokeCap.Round)
 
         // Center targeting crosshair reticle
-        val reticleColor = if (isTargetLocked) accent else Color.White.copy(alpha = 0.85f)
+        val reticleColor = if (isTargetLocked) accentColor else Color.White.copy(alpha = 0.85f)
         val reticleArm = 10.dp.toPx()
         val reticleGap = 4.dp.toPx()
         val reticleStroke = 2.dp.toPx()
@@ -492,17 +469,19 @@ private fun MissingCameraPermissionView(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .background(ScanKeysColors.Background)
+            .fillMaxWidth()
+            .height(220.dp)
+            .background(colors.background)
             .padding(16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = "Camera permission is required for offline barcode & QR scanning.",
-            color = ScanKeysColors.TextSecondary,
+            color = colors.textSecondary,
             fontSize = 13.sp,
             textAlign = TextAlign.Center
         )
@@ -510,15 +489,15 @@ private fun MissingCameraPermissionView(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onClose,
-                colors = ButtonDefaults.buttonColors(containerColor = ScanKeysColors.KeySurface)
+                colors = ButtonDefaults.buttonColors(containerColor = colors.keySurface)
             ) {
-                Text("Back", color = ScanKeysColors.TextPrimary)
+                Text("Back", color = colors.textPrimary)
             }
             Button(
                 onClick = onRequestPermission,
-                colors = ButtonDefaults.buttonColors(containerColor = ScanKeysColors.AccentOrange)
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent)
             ) {
-                Text("Grant Permission", color = ScanKeysColors.TextPrimary)
+                Text("Grant Permission", color = colors.onAccent)
             }
         }
     }

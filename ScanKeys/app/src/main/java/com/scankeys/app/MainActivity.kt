@@ -1,6 +1,7 @@
 package com.scankeys.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,8 +12,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,64 +28,210 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.scankeys.app.ui.theme.ScanKeysColors
+import com.scankeys.app.ui.theme.AccentColorPreset
+import com.scankeys.app.ui.theme.KeyboardBaseTheme
+import com.scankeys.app.ui.theme.SBoardTheme
+import com.scankeys.app.ui.theme.SBoardThemeConfig
 import com.scankeys.app.ui.theme.ScanKeysTheme
+import com.scankeys.app.ui.theme.ThemePreferences
+
+private enum class MainTab {
+    SETUP,
+    SETTINGS
+}
 
 /**
- * Onboarding and Settings screen with 3 setup status cards:
- * 1. Enable ScanKeys in System Settings
- * 2. Select ScanKeys as active keyboard
- * 3. Grant Camera Permission
+ * SBoard Onboarding (Setup) & Appearance/Behavior Settings activity.
+ * Supports launching directly to the Settings tab via EXTRA_OPEN_SETTINGS.
  */
 class MainActivity : ComponentActivity() {
 
+    private lateinit var themePreferences: ThemePreferences
+    private var activeTab by mutableStateOf(MainTab.SETUP)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        themePreferences = ThemePreferences.getInstance(this)
+        updateTabFromIntent(intent)
+
         setContent {
-            ScanKeysTheme {
-                OnboardingScreen()
+            val themeConfig by themePreferences.config.collectAsState()
+            ScanKeysTheme(config = themeConfig) {
+                SyncSystemBars()
+                MainScreen(
+                    activeTab = activeTab,
+                    onTabSelected = { activeTab = it },
+                    themeConfig = themeConfig,
+                    themePreferences = themePreferences
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        updateTabFromIntent(intent)
+    }
+
+    private fun updateTabFromIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true) {
+            activeTab = MainTab.SETTINGS
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SETTINGS = "extra_open_settings"
+    }
+}
+
+@Composable
+private fun SyncSystemBars() {
+    val colors = SBoardTheme.colors
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            @Suppress("DEPRECATION")
+            window.statusBarColor = colors.background.toArgb()
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = colors.secondaryKey.toArgb()
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = colors.isLight
+                isAppearanceLightNavigationBars = colors.isLight
             }
         }
     }
 }
 
 @Composable
-private fun OnboardingScreen() {
+private fun MainScreen(
+    activeTab: MainTab,
+    onTabSelected: (MainTab) -> Unit,
+    themeConfig: SBoardThemeConfig,
+    themePreferences: ThemePreferences
+) {
+    val colors = SBoardTheme.colors
+
+    Scaffold(
+        containerColor = colors.background,
+        bottomBar = {
+            NavigationBar(
+                containerColor = colors.secondaryKey,
+                tonalElevation = 0.dp
+            ) {
+                NavigationBarItem(
+                    selected = activeTab == MainTab.SETUP,
+                    onClick = { onTabSelected(MainTab.SETUP) },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Checklist,
+                            contentDescription = "Setup"
+                        )
+                    },
+                    label = { Text("Setup", fontWeight = FontWeight.Medium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = colors.onAccent,
+                        selectedTextColor = colors.textPrimary,
+                        indicatorColor = colors.accent,
+                        unselectedIconColor = colors.textSecondary,
+                        unselectedTextColor = colors.textSecondary
+                    )
+                )
+                NavigationBarItem(
+                    selected = activeTab == MainTab.SETTINGS,
+                    onClick = { onTabSelected(MainTab.SETTINGS) },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings"
+                        )
+                    },
+                    label = { Text("Settings", fontWeight = FontWeight.Medium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = colors.onAccent,
+                        selectedTextColor = colors.textPrimary,
+                        indicatorColor = colors.accent,
+                        unselectedIconColor = colors.textSecondary,
+                        unselectedTextColor = colors.textSecondary
+                    )
+                )
+            }
+        }
+    ) { innerPadding ->
+        when (activeTab) {
+            MainTab.SETUP -> SetupTab(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+
+            MainTab.SETTINGS -> SettingsTab(
+                themeConfig = themeConfig,
+                themePreferences = themePreferences,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetupTab(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val colors = SBoardTheme.colors
 
     var isImeEnabled by remember { mutableStateOf(checkImeEnabled(context)) }
     var isImeSelected by remember { mutableStateOf(checkImeSelected(context)) }
@@ -108,180 +261,644 @@ private fun OnboardingScreen() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Surface(
-        color = ScanKeysColors.Background,
-        modifier = Modifier.fillMaxSize()
+    val completedSteps = listOf(isImeEnabled, isImeSelected, hasCameraPermission).count { it }
+    val animatedProgress by animateFloatAsState(
+        targetValue = completedSteps / 3f,
+        animationSpec = tween(durationMillis = 350),
+        label = "setup_progress"
+    )
+
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        // Hero header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = colors.accent,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.QrCodeScanner,
+                    contentDescription = null,
+                    tint = colors.onAccent,
+                    modifier = Modifier.padding(11.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = "SBoard",
+                    color = colors.textPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ScanKeysColors.AccentOrange,
-                    modifier = Modifier.size(44.dp)
+                    shape = RoundedCornerShape(50),
+                    color = colors.secondaryKey,
+                    border = BorderStroke(1.dp, colors.chipBorder)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.QrCodeScanner,
-                        contentDescription = null,
-                        tint = ScanKeysColors.TextPrimary,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "SBoard",
-                        color = ScanKeysColors.TextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "100% Offline Barcode & QR Keyboard",
-                        color = ScanKeysColors.TextSecondary,
-                        fontSize = 13.sp
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "100% Offline • Zero Internet",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            SetupStatusCard(
-                stepNumber = "1",
-                title = "Enable SBoard Keyboard",
-                subtitle = if (isImeEnabled) {
-                    "Enabled in Android Input Methods"
-                } else {
-                    "Tap to open System Settings and enable SBoard"
-                },
-                icon = Icons.Rounded.Settings,
-                isCompleted = isImeEnabled,
-                onClick = {
-                    context.startActivity(
-                        Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
-                }
-            )
-
-            SetupStatusCard(
-                stepNumber = "2",
-                title = "Select SBoard as Active Keyboard",
-                subtitle = if (isImeSelected) {
-                    "SBoard is your active keyboard"
-                } else {
-                    "Tap to choose SBoard from the keyboard picker"
-                },
-                icon = Icons.Rounded.Keyboard,
-                isCompleted = isImeSelected,
-                onClick = {
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                    imm?.showInputMethodPicker()
-                }
-            )
-
-            SetupStatusCard(
-                stepNumber = "3",
-                title = "Grant Camera Permission",
-                subtitle = if (hasCameraPermission) {
-                    "Offline scanner ready (no internet permission used)"
-                } else {
-                    "Required for inline CameraX + ML Kit scanning"
-                },
-                icon = Icons.Rounded.CameraAlt,
-                isCompleted = hasCameraPermission,
-                onClick = {
-                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Test Keyboard & Scanner",
-                color = ScanKeysColors.TextSecondary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-
-            OutlinedTextField(
-                value = testInput,
-                onValueChange = { testInput = it },
-                placeholder = {
-                    Text(
-                        text = "Tap here to test SBoard...",
-                        color = ScanKeysColors.TextSecondary
-                    )
-                },
-                singleLine = false,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = ScanKeysColors.TextPrimary,
-                    unfocusedTextColor = ScanKeysColors.TextPrimary,
-                    focusedBorderColor = ScanKeysColors.AccentOrange,
-                    unfocusedBorderColor = ScanKeysColors.ChipBorder,
-                    focusedContainerColor = ScanKeysColors.KeySurface,
-                    unfocusedContainerColor = ScanKeysColors.KeySurface
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+        // Animated 3-step progress bar
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Onboarding",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = if (completedSteps == 3) {
+                        "All Set — Ready to Scan!"
+                    } else {
+                        "$completedSteps of 3 steps completed"
+                    },
+                    color = if (completedSteps == 3) colors.accent else colors.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                color = colors.accent,
+                trackColor = colors.chipBorder,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
             )
         }
+
+        // Step 1: Enable SBoard
+        SetupStepCard(
+            stepNumber = "1",
+            title = "Enable SBoard",
+            subtitle = if (isImeEnabled) {
+                "Enabled in Android Input Methods"
+            } else {
+                "Turn on SBoard in system keyboard settings"
+            },
+            actionLabel = "Enable",
+            isCompleted = isImeEnabled,
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+        )
+
+        // Step 2: Select SBoard
+        SetupStepCard(
+            stepNumber = "2",
+            title = "Select SBoard",
+            subtitle = if (isImeSelected) {
+                "Active system keyboard"
+            } else {
+                "Choose SBoard from the keyboard picker"
+            },
+            actionLabel = "Select",
+            isCompleted = isImeSelected,
+            onClick = {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showInputMethodPicker()
+            }
+        )
+
+        // Step 3: Camera Permission
+        SetupStepCard(
+            stepNumber = "3",
+            title = "Camera Permission",
+            subtitle = if (hasCameraPermission) {
+                "Offline CameraX + ML Kit scanner ready"
+            } else {
+                "Needed for inline QR & barcode scanning"
+            },
+            actionLabel = "Allow",
+            isCompleted = hasCameraPermission,
+            onClick = {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = "Test Keyboard & Scanner",
+            color = colors.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
+
+        OutlinedTextField(
+            value = testInput,
+            onValueChange = { testInput = it },
+            placeholder = {
+                Text(
+                    text = "Tap here to test SBoard...",
+                    color = colors.textSecondary
+                )
+            },
+            singleLine = false,
+            minLines = 2,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.chipBorder,
+                focusedContainerColor = colors.keySurface,
+                unfocusedContainerColor = colors.keySurface
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
 @Composable
-private fun SetupStatusCard(
+private fun SetupStepCard(
     stepNumber: String,
     title: String,
     subtitle: String,
-    icon: ImageVector,
+    actionLabel: String,
     isCompleted: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = SBoardTheme.colors
+
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = ScanKeysColors.KeySurface,
+        color = colors.keySurface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (isCompleted) ScanKeysColors.ChipBorder else ScanKeysColors.AccentOrange
+            color = if (isCompleted) colors.chipBorder else colors.accent
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = if (isCompleted) 11.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = if (isCompleted) Icons.Rounded.CheckCircle else icon,
-                contentDescription = null,
-                tint = if (isCompleted) ScanKeysColors.AccentOrange else ScanKeysColors.TextPrimary,
-                modifier = Modifier.size(26.dp)
-            )
-            Spacer(modifier = Modifier.width(14.dp))
+            if (isCompleted) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Completed",
+                    tint = colors.accent,
+                    modifier = Modifier.size(26.dp)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(colors.secondaryKey)
+                        .border(1.dp, colors.chipBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stepNumber,
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "$stepNumber. $title",
-                    color = ScanKeysColors.TextPrimary,
+                    text = title,
+                    color = colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = ScanKeysColors.TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp
                 )
             }
+
+            if (!isCompleted) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = colors.accent
+                ) {
+                    Text(
+                        text = actionLabel,
+                        color = colors.onAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SettingsTab(
+    themeConfig: SBoardThemeConfig,
+    themePreferences: ThemePreferences,
+    modifier: Modifier = Modifier
+) {
+    val colors = SBoardTheme.colors
+
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Column {
+            Text(
+                text = "Appearance & Behavior",
+                color = colors.textPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Theme changes update the live SBoard keyboard instantly.",
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+        }
+
+        // Keyboard Base Theme selector
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Keyboard Base Theme",
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                KeyboardBaseTheme.entries.forEach { baseTheme ->
+                    BaseThemePreviewCard(
+                        baseTheme = baseTheme,
+                        accentColor = themeConfig.accentColor.color,
+                        isSelected = themeConfig.baseTheme == baseTheme,
+                        onClick = { themePreferences.setBaseTheme(baseTheme) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Accent Color selector + mini live preview
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Accent Color",
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = colors.keySurface,
+                border = BorderStroke(1.dp, colors.chipBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AccentColorPreset.entries.forEach { preset ->
+                            val selected = themeConfig.accentColor == preset
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(preset.color)
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(2.5.dp, colors.textPrimary, CircleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable { themePreferences.setAccentColor(preset) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "${preset.label} selected",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Live mini-preview bar showing Scan pill and Enter key on active base theme
+                    MiniThemePreviewBar(themeConfig = themeConfig)
+                }
+            }
+        }
+
+        // Behavior toggles
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Keyboard & Scanner",
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = colors.keySurface,
+                border = BorderStroke(1.dp, colors.chipBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    SettingSwitchRow(
+                        title = "Word Suggestions (Offline)",
+                        subtitle = "Suggest English & learned words without internet",
+                        checked = themeConfig.enableWordSuggestions,
+                        onCheckedChange = { themePreferences.setEnableWordSuggestions(it) }
+                    )
+                    HorizontalDivider(color = colors.chipBorder)
+                    SettingSwitchRow(
+                        title = "Haptic Feedback",
+                        subtitle = "Vibrate on keypress and barcode detection",
+                        checked = themeConfig.hapticEnabled,
+                        onCheckedChange = { themePreferences.setHapticEnabled(it) }
+                    )
+                    HorizontalDivider(color = colors.chipBorder)
+                    SettingSwitchRow(
+                        title = "Default Scan Mode: ${if (themeConfig.defaultManualScan) "Manual" else "Auto"}",
+                        subtitle = if (themeConfig.defaultManualScan) {
+                            "Aim crosshair and tap Capture to commit"
+                        } else {
+                            "Auto-commit center barcode immediately"
+                        },
+                        checked = themeConfig.defaultManualScan,
+                        onCheckedChange = { themePreferences.setDefaultManualScan(it) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BaseThemePreviewCard(
+    baseTheme: KeyboardBaseTheme,
+    accentColor: Color,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SBoardTheme.colors
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = colors.keySurface,
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) colors.accent else colors.chipBorder
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Miniature keyboard surface preview
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(baseTheme.background)
+                    .border(1.dp, baseTheme.border, RoundedCornerShape(8.dp))
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    repeat(4) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(baseTheme.keycap)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(baseTheme.secondaryKey)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(2.2f)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(baseTheme.keycap)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(accentColor)
+                    )
+                }
+            }
+
+            Text(
+                text = baseTheme.label,
+                color = if (isSelected) colors.accent else colors.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniThemePreviewBar(themeConfig: SBoardThemeConfig) {
+    val base = themeConfig.baseTheme
+    val accent = themeConfig.accentColor.color
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(base.background)
+            .border(1.dp, base.border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Mini Scan pill
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = accent
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.QrCodeScanner,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Scan",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Mini SBoard Spacebar
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = base.keycap,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp)
+                .height(26.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "SBoard",
+                    color = base.secondaryText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // Mini Enter key
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = accent,
+            modifier = Modifier
+                .width(40.dp)
+                .height(26.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = SBoardTheme.colors
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.textSecondary,
+                uncheckedTrackColor = colors.secondaryKey,
+                uncheckedBorderColor = colors.chipBorder
+            )
+        )
     }
 }
 

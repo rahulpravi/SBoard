@@ -19,6 +19,9 @@ abstract class ScanHistoryDao {
     @Query("SELECT * FROM scan_history ORDER BY timestamp DESC LIMIT 1")
     abstract fun observeMostRecentScan(): Flow<ScanHistoryEntity?>
 
+    @Query("DELETE FROM scan_history WHERE content = :content")
+    abstract suspend fun deleteByContent(content: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertScan(scan: ScanHistoryEntity): Long
 
@@ -33,10 +36,12 @@ abstract class ScanHistoryDao {
     abstract suspend fun trimToLatest30()
 
     /**
-     * Inserts a new scan and enforces the 30-item local history cap atomically.
+     * Deduplicates any existing entry with the same content, inserts the new scan
+     * at the top, and enforces the 30-item local history cap atomically.
      */
     @Transaction
     open suspend fun insertAndTrim(scan: ScanHistoryEntity) {
+        deleteByContent(scan.content)
         insertScan(scan)
         trimToLatest30()
     }

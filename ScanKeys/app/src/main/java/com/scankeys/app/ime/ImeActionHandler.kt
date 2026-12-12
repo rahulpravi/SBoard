@@ -20,6 +20,9 @@ import com.scankeys.app.MainActivity
 class ImeActionHandler(
     private val service: InputMethodService
 ) {
+    @Volatile
+    var hapticEnabled: Boolean = true
+
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val manager = service.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -39,6 +42,28 @@ class ImeActionHandler(
         if (haptic) {
             triggerHaptic(isScanSuccess = false)
         }
+    }
+
+    /**
+     * Returns the trailing alphabetic word immediately before the cursor.
+     */
+    fun getCurrentWordBeforeCursor(): String {
+        val ic = service.currentInputConnection ?: return ""
+        val textBefore = ic.getTextBeforeCursor(32, 0)?.toString() ?: return ""
+        return textBefore.takeLastWhile { it.isLetter() }
+    }
+
+    /**
+     * Replaces the partial word before the cursor with the selected suggestion and a trailing space.
+     */
+    fun commitSuggestion(suggestion: String) {
+        val ic = service.currentInputConnection ?: return
+        val currentWord = getCurrentWordBeforeCursor()
+        if (currentWord.isNotEmpty()) {
+            ic.deleteSurroundingText(currentWord.length, 0)
+        }
+        ic.commitText("$suggestion ", 1)
+        triggerHaptic(isScanSuccess = false)
     }
 
     /**
@@ -121,11 +146,12 @@ class ImeActionHandler(
     }
 
     /**
-     * Opens the ScanKeys onboarding/settings activity.
+     * Opens the ScanKeys onboarding/settings activity directly on the Settings tab.
      */
     fun openSettings() {
         val intent = Intent(service, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_OPEN_SETTINGS, true)
         }
         service.startActivity(intent)
     }
@@ -134,6 +160,7 @@ class ImeActionHandler(
      * Triggers subtle haptic feedback for key presses or barcode detection.
      */
     fun triggerHaptic(isScanSuccess: Boolean) {
+        if (!hapticEnabled) return
         val vib = vibrator ?: return
         if (!vib.hasVibrator()) return
 

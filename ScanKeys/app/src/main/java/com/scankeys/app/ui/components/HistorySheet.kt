@@ -33,7 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scankeys.app.data.ScanHistoryEntity
-import com.scankeys.app.ui.theme.ScanKeysColors
+import com.scankeys.app.ui.theme.SBoardTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,12 +51,14 @@ fun HistorySheet(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .background(ScanKeysColors.Background)
+            .fillMaxWidth()
+            .height(220.dp)
+            .background(colors.background)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Row(
@@ -68,7 +70,7 @@ fun HistorySheet(
         ) {
             Text(
                 text = "Scan History (${items.size}/30)",
-                color = ScanKeysColors.TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -78,7 +80,7 @@ fun HistorySheet(
                     TextButton(onClick = onClearAll) {
                         Text(
                             text = "Clear",
-                            color = ScanKeysColors.TextSecondary,
+                            color = colors.textSecondary,
                             fontSize = 12.sp
                         )
                     }
@@ -90,7 +92,7 @@ fun HistorySheet(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close history",
-                        tint = ScanKeysColors.TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -104,7 +106,7 @@ fun HistorySheet(
             ) {
                 Text(
                     text = "No offline scans recorded yet.\nTap Scan to capture a barcode or QR code.",
-                    color = ScanKeysColors.TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 13.sp
                 )
             }
@@ -117,7 +119,7 @@ fun HistorySheet(
                     Surface(
                         onClick = { onItemClick(item) },
                         shape = RoundedCornerShape(8.dp),
-                        color = ScanKeysColors.KeySurface,
+                        color = colors.keySurface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -129,21 +131,21 @@ fun HistorySheet(
                             Icon(
                                 imageVector = Icons.Rounded.QrCode2,
                                 contentDescription = null,
-                                tint = ScanKeysColors.TextSecondary,
+                                tint = colors.textSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.content,
-                                    color = ScanKeysColors.TextPrimary,
+                                    color = colors.textPrimary,
                                     fontSize = 14.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${item.formatLabel} • ${timeFormatter.format(Date(item.timestamp))}",
-                                    color = ScanKeysColors.TextSecondary,
+                                    color = colors.textSecondary,
                                     fontSize = 11.sp
                                 )
                             }
@@ -154,7 +156,7 @@ fun HistorySheet(
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Delete scan",
-                                    tint = ScanKeysColors.TextSecondary,
+                                    tint = colors.textSecondary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }

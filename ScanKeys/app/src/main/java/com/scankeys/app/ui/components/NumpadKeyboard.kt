@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,7 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.scankeys.app.ui.theme.ScanKeysColors
+import com.scankeys.app.ui.theme.SBoardTheme
 
 /**
  * 4x4 big Numpad layout accessible from Symbols (?123) mode:
@@ -46,17 +46,19 @@ fun NumpadKeyboard(
     onEnterClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
+
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Row 1: 1 | 2 | 3 | ABC
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(46.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("1", "2", "3").forEach { digit ->
@@ -81,7 +83,7 @@ fun NumpadKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(46.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("4", "5", "6").forEach { digit ->
@@ -106,7 +108,7 @@ fun NumpadKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(46.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("7", "8", "9").forEach { digit ->
@@ -130,7 +132,7 @@ fun NumpadKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(46.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             NumpadDigitKey(
@@ -150,8 +152,8 @@ fun NumpadKeyboard(
             IconKey(
                 icon = Icons.Rounded.SpaceBar,
                 contentDescription = "Space",
-                containerColor = ScanKeysColors.KeySurface,
-                iconTint = ScanKeysColors.TextPrimary,
+                containerColor = colors.keySurface,
+                iconTint = colors.textPrimary,
                 onClick = onSpaceClick,
                 modifier = Modifier
                     .weight(1f)
@@ -160,8 +162,8 @@ fun NumpadKeyboard(
             IconKey(
                 icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
                 contentDescription = "Enter",
-                containerColor = ScanKeysColors.AccentOrange,
-                iconTint = ScanKeysColors.TextPrimary,
+                containerColor = colors.accent,
+                iconTint = colors.onAccent,
                 onClick = onEnterClick,
                 modifier = Modifier
                     .weight(1f)
@@ -177,17 +179,18 @@ private fun NumpadDigitKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        color = ScanKeysColors.KeySurface,
+        color = colors.keySurface,
         modifier = modifier
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = ScanKeysColors.TextPrimary,
-                fontSize = 24.sp,
+                color = colors.textPrimary,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Medium
             )
         }
@@ -200,16 +203,17 @@ private fun NumpadActionKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        color = ScanKeysColors.KeySurface,
+        color = colors.secondaryKey,
         modifier = modifier
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = ScanKeysColors.TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -224,23 +228,24 @@ private fun NumpadCommaKey(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     val shape = RoundedCornerShape(8.dp)
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(ScanKeysColors.KeySurface)
+            .background(colors.secondaryKey)
             .combinedClickable(
                 interactionSource = interactionSource,
-                indication = ripple(color = ScanKeysColors.TextPrimary),
+                indication = ripple(color = colors.textPrimary),
                 onClick = onClick,
                 onLongClick = onLongClick
             )
     ) {
         Text(
             text = "?123",
-            color = ScanKeysColors.TextSecondary,
+            color = colors.textSecondary,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
@@ -249,8 +254,8 @@ private fun NumpadCommaKey(
         )
         Text(
             text = ",",
-            color = ScanKeysColors.TextPrimary,
-            fontSize = 24.sp,
+            color = colors.textPrimary,
+            fontSize = 22.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.align(Alignment.Center)
         )

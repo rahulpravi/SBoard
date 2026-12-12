@@ -2,38 +2,98 @@ package com.scankeys.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * Exact ScanKeys dark-mode color palette.
+ * Resolved SBoard theme palette provided via LocalSBoardColors.
  */
-object ScanKeysColors {
-    val Background = Color(0xFF1A1D24)
-    val KeySurface = Color(0xFF2B303A)
-    val KeyPressed = Color(0xFF3A414E)
-    val AccentOrange = Color(0xFFFF5722)
-    val TextPrimary = Color(0xFFFFFFFF)
-    val TextSecondary = Color(0xFF9AA0A6)
-    val ChipBorder = Color(0xFF424856)
-    val PanelSurface = Color(0xFF222630)
+@Immutable
+data class SBoardColors(
+    val background: Color,
+    val keySurface: Color,
+    val keyPressed: Color,
+    val secondaryKey: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val chipBorder: Color,
+    val isLight: Boolean
+) {
+    companion object {
+        fun fromConfig(config: SBoardThemeConfig): SBoardColors {
+            val base = config.baseTheme
+            return SBoardColors(
+                background = base.background,
+                keySurface = base.keycap,
+                keyPressed = base.keycapPressed,
+                secondaryKey = base.secondaryKey,
+                accent = config.accentColor.color,
+                onAccent = Color.White,
+                textPrimary = base.primaryText,
+                textSecondary = base.secondaryText,
+                chipBorder = base.border,
+                isLight = base.isLight
+            )
+        }
+    }
 }
 
-private val ScanKeysDarkColorScheme = darkColorScheme(
-    primary = ScanKeysColors.AccentOrange,
-    onPrimary = ScanKeysColors.TextPrimary,
-    background = ScanKeysColors.Background,
-    onBackground = ScanKeysColors.TextPrimary,
-    surface = ScanKeysColors.KeySurface,
-    onSurface = ScanKeysColors.TextPrimary,
-    surfaceVariant = ScanKeysColors.PanelSurface,
-    onSurfaceVariant = ScanKeysColors.TextSecondary
-)
+val LocalSBoardColors = staticCompositionLocalOf {
+    SBoardColors.fromConfig(SBoardThemeConfig())
+}
+
+object SBoardTheme {
+    val colors: SBoardColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalSBoardColors.current
+}
 
 @Composable
-fun ScanKeysTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = ScanKeysDarkColorScheme,
-        content = content
-    )
+fun ScanKeysTheme(
+    config: SBoardThemeConfig = SBoardThemeConfig(),
+    content: @Composable () -> Unit
+) {
+    val colors = remember(config) { SBoardColors.fromConfig(config) }
+
+    val colorScheme = remember(colors) {
+        if (colors.isLight) {
+            lightColorScheme(
+                primary = colors.accent,
+                onPrimary = colors.onAccent,
+                background = colors.background,
+                onBackground = colors.textPrimary,
+                surface = colors.keySurface,
+                onSurface = colors.textPrimary,
+                surfaceVariant = colors.secondaryKey,
+                onSurfaceVariant = colors.textSecondary
+            )
+        } else {
+            darkColorScheme(
+                primary = colors.accent,
+                onPrimary = colors.onAccent,
+                background = colors.background,
+                onBackground = colors.textPrimary,
+                surface = colors.keySurface,
+                onSurface = colors.textPrimary,
+                surfaceVariant = colors.secondaryKey,
+                onSurfaceVariant = colors.textSecondary
+            )
+        }
+    }
+
+    CompositionLocalProvider(LocalSBoardColors provides colors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
 }

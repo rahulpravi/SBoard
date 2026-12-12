@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -17,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -30,6 +28,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.scankeys.app.data.LearnedWordDao
 import com.scankeys.app.data.ScanHistoryDao
 import com.scankeys.app.data.ScanHistoryDatabase
 import com.scankeys.app.data.ScanHistoryEntity
@@ -39,8 +38,10 @@ import com.scankeys.app.ui.components.QwertyKeyboard
 import com.scankeys.app.ui.components.SymbolsKeyboard
 import com.scankeys.app.ui.components.TopUtilityBar
 import com.scankeys.app.ui.scanner.InlineScannerPanel
-import com.scankeys.app.ui.theme.ScanKeysColors
+import com.scankeys.app.ui.theme.SBoardTheme
+import com.scankeys.app.ui.theme.SBoardThemeConfig
 import com.scankeys.app.ui.theme.ScanKeysTheme
+import com.scankeys.app.ui.theme.ThemePreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +70,12 @@ class ScanKeysImeService :
 
     private lateinit var actionHandler: ImeActionHandler
     private lateinit var scanHistoryDao: ScanHistoryDao
+    private lateinit var learnedWordDao: LearnedWordDao
+    private lateinit var themePreferences: ThemePreferences
+    private val offlineDictionary = OfflineDictionary()
+
+    @Volatile
+    private var suppressNextSelectionSuggestions: Boolean = false
 
     private val _uiState = MutableStateFlow(KeyboardUiState())
     val uiState: StateFlow<KeyboardUiState> = _uiState.asStateFlow()
@@ -88,9 +95,17 @@ class ScanKeysImeService :
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
         actionHandler = ImeActionHandler(this)
-        scanHistoryDao = ScanHistoryDatabase.getInstance(this).scanHistoryDao()
+        val database = ScanHistoryDatabase.getInstance(this)
+        scanHistoryDao = database.scanHistoryDao()
+        learnedWordDao = database.learnedWordDao()
+        themePreferences = ThemePreferences.getInstance(this)
+
+        serviceScope.launch {
+            offlineDictionary.load(applicationContext, learnedWordDao)
+        }
 
         observeLocalHistory()
+        observeThemePreferences()
         refreshCameraPermission()
     }
 
@@ -109,9 +124,10 @@ class ScanKeysImeService :
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 
             setContent {
-                ScanKeysTheme {
+                val themeConfig by themePreferences.config.collectAsState()
+                ScanKeysTheme(config = themeConfig) {
                     val state by uiState.collectAsState()
-                    ScanKeysImeContent(state = state)
+                    ScanKeysImeContent(state = state, themeConfig = themeConfig)
                 }
             }
         }
@@ -121,17 +137,49 @@ class ScanKeysImeService :
         super.onStartInputView(info, restarting)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        themePreferences.refresh()
         refreshCameraPermission()
+        clearSuggestions()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(
+            oldSelStart,
+            oldSelEnd,
+            newSelStart,
+            newSelEnd,
+            candidatesStart,
+            candidatesEnd
+        )
+        if (suppressNextSelectionSuggestions) {
+            suppressNextSelectionSuggestions = false
+            clearSuggestions()
+            return
+        }
+        if (_uiState.value.mode == KeyboardMode.TYPING ||
+            _uiState.value.mode == KeyboardMode.SYMBOLS ||
+            _uiState.value.mode == KeyboardMode.NUMPAD
+        ) {
+            refreshSuggestions()
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        // Release camera and turn off torch immediately when the keyboard hides
+        // Release camera, clear suggestions, and turn off torch immediately when the keyboard hides
         _uiState.update {
             it.copy(
                 mode = if (it.mode == KeyboardMode.SCANNER) KeyboardMode.TYPING else it.mode,
                 flashlightEnabled = false,
-                pendingManualCode = null
+                pendingManualCode = null,
+                currentSuggestions = emptyList()
             )
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -153,6 +201,24 @@ class ScanKeysImeService :
         }
     }
 
+    private fun observeThemePreferences() {
+        serviceScope.launch {
+            themePreferences.config.collect { config ->
+                actionHandler.hapticEnabled = config.hapticEnabled
+                _uiState.update { state ->
+                    state.copy(
+                        isManualScanMode = config.defaultManualScan,
+                        currentSuggestions = if (config.enableWordSuggestions) {
+                            state.currentSuggestions
+                        } else {
+                            emptyList()
+                        }
+                    )
+                }
+            }
+        }
+    }
+
     private fun refreshCameraPermission() {
         val granted = ContextCompat.checkSelfPermission(
             this,
@@ -163,6 +229,7 @@ class ScanKeysImeService :
 
     private fun toggleScannerMode() {
         refreshCameraPermission()
+        val defaultManual = themePreferences.config.value.defaultManualScan
         _uiState.update { state ->
             val nextMode = if (state.mode == KeyboardMode.SCANNER) {
                 KeyboardMode.TYPING
@@ -172,6 +239,7 @@ class ScanKeysImeService :
             state.copy(
                 mode = nextMode,
                 flashlightEnabled = if (nextMode != KeyboardMode.SCANNER) false else state.flashlightEnabled,
+                isManualScanMode = if (nextMode == KeyboardMode.SCANNER) defaultManual else state.isManualScanMode,
                 pendingManualCode = null
             )
         }
@@ -236,7 +304,63 @@ class ScanKeysImeService :
         actionHandler.triggerHaptic(isScanSuccess = false)
     }
 
+    private fun toggleHistoryStrip() {
+        val current = themePreferences.config.value.showHistoryStrip
+        themePreferences.setShowHistoryStrip(!current)
+        actionHandler.triggerHaptic(isScanSuccess = false)
+    }
+
+    private fun refreshSuggestions() {
+        if (!themePreferences.config.value.enableWordSuggestions) {
+            clearSuggestions()
+            return
+        }
+        val currentWord = actionHandler.getCurrentWordBeforeCursor()
+        val suggestions = if (currentWord.isNotEmpty()) {
+            offlineDictionary.getSuggestions(currentWord, limit = 5)
+        } else {
+            emptyList()
+        }
+        _uiState.update { it.copy(currentSuggestions = suggestions) }
+    }
+
+    private fun clearSuggestions() {
+        _uiState.update {
+            if (it.currentSuggestions.isEmpty()) it else it.copy(currentSuggestions = emptyList())
+        }
+    }
+
+    private fun learnCurrentWordBeforeDelimiter() {
+        val currentWord = actionHandler.getCurrentWordBeforeCursor()
+        if (currentWord.length >= 3) {
+            offlineDictionary.learnWord(currentWord, learnedWordDao, serviceScope)
+        }
+    }
+
+    private inline fun commitDelimiterAction(crossinline action: () -> Unit) {
+        learnCurrentWordBeforeDelimiter()
+        action()
+        clearSuggestions()
+    }
+
+    private fun onSuggestionSelected(suggestion: String) {
+        actionHandler.commitSuggestion(suggestion)
+        offlineDictionary.learnWord(suggestion, learnedWordDao, serviceScope)
+        _uiState.update { state ->
+            state.copy(
+                shiftState = if (state.shiftState == ShiftState.ON) ShiftState.OFF else state.shiftState,
+                currentSuggestions = emptyList()
+            )
+        }
+    }
+
     private fun onCharacterTyped(char: String) {
+        val isLetter = char.length == 1 && char[0].isLetter()
+        if (!isLetter) {
+            commitDelimiterAction { actionHandler.commitText(char) }
+            return
+        }
+
         val state = _uiState.value
         val output = if (state.shiftState != ShiftState.OFF) {
             char.uppercase()
@@ -248,6 +372,7 @@ class ScanKeysImeService :
         if (state.shiftState == ShiftState.ON) {
             _uiState.update { it.copy(shiftState = ShiftState.OFF) }
         }
+        refreshSuggestions()
     }
 
     private fun onAutoBarcodeDetected(rawValue: String, formatLabel: String) {
@@ -274,7 +399,9 @@ class ScanKeysImeService :
         val state = _uiState.value
 
         actionHandler.triggerHaptic(isScanSuccess = true)
+        suppressNextSelectionSuggestions = true
         actionHandler.commitText(rawValue, haptic = false)
+        clearSuggestions()
 
         if (state.autoEnterEnabled) {
             actionHandler.performEnter(haptic = false)
@@ -300,20 +427,30 @@ class ScanKeysImeService :
     }
 
     @Composable
-    private fun ScanKeysImeContent(state: KeyboardUiState) {
+    private fun ScanKeysImeContent(
+        state: KeyboardUiState,
+        themeConfig: SBoardThemeConfig
+    ) {
+        val colors = SBoardTheme.colors
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(ScanKeysColors.Background)
+                .background(colors.background)
                 .navigationBarsPadding()
         ) {
             TopUtilityBar(
                 isScannerActive = state.mode == KeyboardMode.SCANNER,
                 isHistoryActive = state.mode == KeyboardMode.HISTORY,
+                showHistoryStrip = themeConfig.showHistoryStrip,
+                enableWordSuggestions = themeConfig.enableWordSuggestions,
+                currentSuggestions = state.currentSuggestions,
                 recentScans = state.scanHistory.take(10),
                 onScanClick = ::toggleScannerMode,
+                onToggleHistoryStrip = ::toggleHistoryStrip,
+                onSuggestionClick = ::onSuggestionSelected,
                 onRecentChipClick = { text ->
                     actionHandler.commitText(text)
+                    clearSuggestions()
                 },
                 onHistoryClick = ::toggleHistoryMode,
                 onSettingsClick = {
@@ -322,9 +459,7 @@ class ScanKeysImeService :
             )
 
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(276.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 when (state.mode) {
                     KeyboardMode.TYPING -> {
@@ -332,22 +467,30 @@ class ScanKeysImeService :
                             shiftState = state.shiftState,
                             onCharacterClick = ::onCharacterTyped,
                             onDigitLongPress = { digit ->
-                                actionHandler.commitText(digit)
+                                commitDelimiterAction { actionHandler.commitText(digit) }
                             },
                             onShiftClick = ::onShiftTapped,
-                            onBackspaceClick = { actionHandler.deleteBackward() },
+                            onBackspaceClick = {
+                                actionHandler.deleteBackward()
+                                refreshSuggestions()
+                            },
                             onSymbolsClick = ::toggleSymbolsMode,
                             onGlobeClick = { actionHandler.switchToNextIme() },
-                            onSpaceClick = { actionHandler.commitText(" ") },
-                            onCursorDrag = { steps -> actionHandler.moveCursor(steps) },
-                            onEnterClick = { actionHandler.performEnter() }
+                            onSpaceClick = { commitDelimiterAction { actionHandler.commitText(" ") } },
+                            onCursorDrag = { steps ->
+                                actionHandler.moveCursor(steps)
+                                refreshSuggestions()
+                            },
+                            onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } }
                         )
                     }
 
                     KeyboardMode.SYMBOLS -> {
                         SymbolsKeyboard(
                             symbolPage = state.symbolPage,
-                            onSymbolClick = { symbol -> actionHandler.commitText(symbol) },
+                            onSymbolClick = { symbol ->
+                                commitDelimiterAction { actionHandler.commitText(symbol) }
+                            },
                             onTogglePage = {
                                 _uiState.update { current ->
                                     val nextPage = if (current.symbolPage == SymbolPage.PRIMARY) {
@@ -359,19 +502,26 @@ class ScanKeysImeService :
                                 }
                                 actionHandler.triggerHaptic(isScanSuccess = false)
                             },
-                            onBackspaceClick = { actionHandler.deleteBackward() },
+                            onBackspaceClick = {
+                                actionHandler.deleteBackward()
+                                refreshSuggestions()
+                            },
                             onAbcClick = ::toggleSymbolsMode,
-                            onGlobeClick = { actionHandler.switchToNextIme() },
                             onNumpadClick = ::openNumpadMode,
-                            onSpaceClick = { actionHandler.commitText(" ") },
-                            onCursorDrag = { steps -> actionHandler.moveCursor(steps) },
-                            onEnterClick = { actionHandler.performEnter() }
+                            onSpaceClick = { commitDelimiterAction { actionHandler.commitText(" ") } },
+                            onCursorDrag = { steps ->
+                                actionHandler.moveCursor(steps)
+                                refreshSuggestions()
+                            },
+                            onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } }
                         )
                     }
 
                     KeyboardMode.NUMPAD -> {
                         NumpadKeyboard(
-                            onKeyClick = { key -> actionHandler.commitText(key) },
+                            onKeyClick = { key ->
+                                commitDelimiterAction { actionHandler.commitText(key) }
+                            },
                             onAbcClick = {
                                 _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
                                 actionHandler.triggerHaptic(isScanSuccess = false)
@@ -385,9 +535,12 @@ class ScanKeysImeService :
                                 }
                                 actionHandler.triggerHaptic(isScanSuccess = false)
                             },
-                            onBackspaceClick = { actionHandler.deleteBackward() },
-                            onSpaceClick = { actionHandler.commitText(" ") },
-                            onEnterClick = { actionHandler.performEnter() }
+                            onBackspaceClick = {
+                                actionHandler.deleteBackward()
+                                refreshSuggestions()
+                            },
+                            onSpaceClick = { commitDelimiterAction { actionHandler.commitText(" ") } },
+                            onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } }
                         )
                     }
 

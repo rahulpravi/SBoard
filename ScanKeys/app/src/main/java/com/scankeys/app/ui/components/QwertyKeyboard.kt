@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,7 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scankeys.app.ime.ShiftState
-import com.scankeys.app.ui.theme.ScanKeysColors
+import com.scankeys.app.ui.theme.SBoardTheme
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,19 +76,20 @@ fun QwertyKeyboard(
     onEnterClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     val isUpperCase = shiftState != ShiftState.OFF
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Row 1: Q-P with superscript 1-0
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(44.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             ROW_1.forEach { (letter, digit) ->
@@ -109,7 +109,7 @@ fun QwertyKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(44.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Spacer(modifier = Modifier.weight(0.5f))
@@ -131,7 +131,7 @@ fun QwertyKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(44.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             val shiftActive = shiftState != ShiftState.OFF
@@ -142,8 +142,8 @@ fun QwertyKeyboard(
                     Icons.Rounded.ArrowUpward
                 },
                 contentDescription = "Shift",
-                containerColor = if (shiftActive) ScanKeysColors.AccentOrange else ScanKeysColors.KeySurface,
-                iconTint = ScanKeysColors.TextPrimary,
+                containerColor = if (shiftActive) colors.accent else colors.secondaryKey,
+                iconTint = if (shiftActive) colors.onAccent else colors.textPrimary,
                 onClick = onShiftClick,
                 modifier = Modifier
                     .weight(1.45f)
@@ -183,7 +183,7 @@ fun QwertyKeyboard(
             onEnterClick = onEnterClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .height(44.dp)
         )
     }
 }
@@ -197,16 +197,17 @@ fun LetterKeyWithDigit(
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     val shape = RoundedCornerShape(8.dp)
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(ScanKeysColors.KeySurface)
+            .background(colors.keySurface)
             .combinedClickable(
                 interactionSource = interactionSource,
-                indication = ripple(color = ScanKeysColors.TextPrimary),
+                indication = ripple(color = colors.textPrimary),
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -214,18 +215,18 @@ fun LetterKeyWithDigit(
         if (superscript != null) {
             Text(
                 text = superscript,
-                color = ScanKeysColors.TextSecondary,
-                fontSize = 10.sp,
+                color = colors.textSecondary,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 3.dp, end = 5.dp)
+                    .padding(top = 2.dp, end = 4.dp)
             )
         }
         Text(
             text = label,
-            color = ScanKeysColors.TextPrimary,
-            fontSize = 20.sp,
+            color = colors.textPrimary,
+            fontSize = 19.sp,
             fontWeight = FontWeight.Normal,
             modifier = Modifier.align(Alignment.Center)
         )
@@ -266,13 +267,14 @@ fun RepeatableBackspaceKey(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     val currentOnDelete by rememberUpdatedState(onDelete)
     val shape = RoundedCornerShape(8.dp)
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(ScanKeysColors.KeySurface)
+            .background(colors.secondaryKey)
             .pointerInput(Unit) {
                 val pointerScope = this
                 coroutineScope {
@@ -297,7 +299,7 @@ fun RepeatableBackspaceKey(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.Backspace,
             contentDescription = "Backspace",
-            tint = ScanKeysColors.TextPrimary,
+            tint = colors.textPrimary,
             modifier = Modifier.size(21.dp)
         )
     }
@@ -310,7 +312,7 @@ fun RepeatableBackspaceKey(
 fun BottomControlRow(
     modeLabel: String,
     onModeClick: () -> Unit,
-    onGlobeClick: () -> Unit,
+    onGlobeClick: (() -> Unit)?,
     onNumpadClick: (() -> Unit)?,
     onCommaClick: () -> Unit,
     onSpaceClick: () -> Unit,
@@ -319,11 +321,11 @@ fun BottomControlRow(
     onEnterClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     val density = LocalDensity.current
     val stepThresholdPx = remember(density) { with(density) { 18.dp.toPx() } }
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
     val currentOnCursorDrag by rememberUpdatedState(onCursorDrag)
-    val hasNumpadToggle = onNumpadClick != null
 
     Row(
         modifier = modifier,
@@ -333,79 +335,66 @@ fun BottomControlRow(
         Surface(
             onClick = onModeClick,
             shape = RoundedCornerShape(8.dp),
-            color = ScanKeysColors.KeySurface,
+            color = colors.secondaryKey,
             modifier = Modifier
-                .weight(if (hasNumpadToggle) 1.3f else 1.4f)
+                .weight(1.4f)
                 .fillMaxHeight()
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
                     text = modeLabel,
-                    color = ScanKeysColors.TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
         }
 
-        // Globe IME switcher
-        IconKey(
-            icon = Icons.Rounded.Language,
-            contentDescription = "Switch keyboard",
-            containerColor = ScanKeysColors.KeySurface,
-            iconTint = ScanKeysColors.TextPrimary,
-            onClick = onGlobeClick,
-            modifier = Modifier
-                .weight(if (hasNumpadToggle) 1f else 1.05f)
-                .fillMaxHeight()
-        )
-
-        // Optional 1234 Numpad toggle shown on Symbols keyboard
         if (onNumpadClick != null) {
-            Surface(
-                onClick = onNumpadClick,
-                shape = RoundedCornerShape(8.dp),
-                color = ScanKeysColors.KeySurface,
+            // Symbols bottom row order: ABC | , | [1 2 / 3 4] | SBoard | . | Enter
+            PunctuationKey(
+                label = ",",
+                onClick = onCommaClick,
                 modifier = Modifier
-                    .weight(1.1f)
+                    .weight(0.9f)
                     .fillMaxHeight()
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "1234",
-                        color = ScanKeysColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        // Comma
-        Surface(
-            onClick = onCommaClick,
-            shape = RoundedCornerShape(8.dp),
-            color = ScanKeysColors.KeySurface,
-            modifier = Modifier
-                .weight(if (hasNumpadToggle) 0.85f else 0.9f)
-                .fillMaxHeight()
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = ",",
-                    color = ScanKeysColors.TextPrimary,
-                    fontSize = 20.sp
+            )
+            NumpadGridToggleKey(
+                onClick = onNumpadClick,
+                modifier = Modifier
+                    .weight(1.05f)
+                    .fillMaxHeight()
+            )
+        } else {
+            // QWERTY bottom row order: ?123 | Globe | , | SBoard | . | Enter
+            if (onGlobeClick != null) {
+                IconKey(
+                    icon = Icons.Rounded.Language,
+                    contentDescription = "Switch keyboard",
+                    containerColor = colors.secondaryKey,
+                    iconTint = colors.textPrimary,
+                    onClick = onGlobeClick,
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .fillMaxHeight()
                 )
             }
+            PunctuationKey(
+                label = ",",
+                onClick = onCommaClick,
+                modifier = Modifier
+                    .weight(0.9f)
+                    .fillMaxHeight()
+            )
         }
 
-        // Spacebar labeled "SBoard" expanded to fill available width with cursor-drag support
+        // Spacebar labeled "SBoard" with horizontal cursor-drag support
         Surface(
             onClick = onSpaceClick,
             shape = RoundedCornerShape(8.dp),
-            color = ScanKeysColors.KeySurface,
+            color = colors.keySurface,
             modifier = Modifier
-                .weight(if (hasNumpadToggle) 3.6f else 4.5f)
+                .weight(4.5f)
                 .fillMaxHeight()
                 .pointerInput(stepThresholdPx) {
                     detectHorizontalDragGestures(
@@ -427,41 +416,93 @@ fun BottomControlRow(
             Box(contentAlignment = Alignment.Center) {
                 Text(
                     text = "SBoard",
-                    color = ScanKeysColors.TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
         }
 
-        // Period
-        Surface(
+        PunctuationKey(
+            label = ".",
             onClick = onPeriodClick,
-            shape = RoundedCornerShape(8.dp),
-            color = ScanKeysColors.KeySurface,
             modifier = Modifier
-                .weight(if (hasNumpadToggle) 0.85f else 0.9f)
+                .weight(0.9f)
                 .fillMaxHeight()
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = ".",
-                    color = ScanKeysColors.TextPrimary,
-                    fontSize = 20.sp
-                )
-            }
-        }
+        )
 
-        // Coral-Orange Enter key
+        // Accent Enter key
         IconKey(
             icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
             contentDescription = "Enter",
-            containerColor = ScanKeysColors.AccentOrange,
-            iconTint = ScanKeysColors.TextPrimary,
+            containerColor = colors.accent,
+            iconTint = colors.onAccent,
             onClick = onEnterClick,
             modifier = Modifier
                 .weight(1.55f)
                 .fillMaxHeight()
         )
+    }
+}
+
+@Composable
+private fun PunctuationKey(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SBoardTheme.colors
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = colors.secondaryKey,
+        modifier = modifier
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                color = colors.textPrimary,
+                fontSize = 20.sp
+            )
+        }
+    }
+}
+
+/**
+ * Compact Gboard-style 2x2 stacked Numpad toggle key ("1 2" / "3 4").
+ */
+@Composable
+private fun NumpadGridToggleKey(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SBoardTheme.colors
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = colors.secondaryKey,
+        modifier = modifier
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                Text(
+                    text = "1 2",
+                    color = colors.textPrimary,
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "3 4",
+                    color = colors.textPrimary,
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
     }
 }

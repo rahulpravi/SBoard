@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -18,7 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scankeys.app.ime.SymbolPage
-import com.scankeys.app.ui.theme.ScanKeysColors
+import com.scankeys.app.ui.theme.SBoardTheme
 
 private val PRIMARY_ROW_1 = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 private val PRIMARY_ROW_2 = listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")
@@ -38,13 +38,13 @@ fun SymbolsKeyboard(
     onTogglePage: () -> Unit,
     onBackspaceClick: () -> Unit,
     onAbcClick: () -> Unit,
-    onGlobeClick: () -> Unit,
     onNumpadClick: () -> Unit,
     onSpaceClick: () -> Unit,
     onCursorDrag: (Int) -> Unit,
     onEnterClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     val row1 = if (symbolPage == SymbolPage.PRIMARY) PRIMARY_ROW_1 else SECONDARY_ROW_1
     val row2 = if (symbolPage == SymbolPage.PRIMARY) PRIMARY_ROW_2 else SECONDARY_ROW_2
     val row3 = if (symbolPage == SymbolPage.PRIMARY) PRIMARY_ROW_3 else SECONDARY_ROW_3
@@ -52,15 +52,15 @@ fun SymbolsKeyboard(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Row 1
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(44.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             row1.forEach { symbol ->
@@ -78,7 +78,7 @@ fun SymbolsKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(44.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             row2.forEach { symbol ->
@@ -96,13 +96,13 @@ fun SymbolsKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(44.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Surface(
                 onClick = onTogglePage,
                 shape = RoundedCornerShape(8.dp),
-                color = ScanKeysColors.KeySurface,
+                color = colors.secondaryKey,
                 modifier = Modifier
                     .weight(1.45f)
                     .fillMaxHeight()
@@ -110,7 +110,7 @@ fun SymbolsKeyboard(
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = pageToggleLabel,
-                        color = ScanKeysColors.TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -135,11 +135,11 @@ fun SymbolsKeyboard(
             )
         }
 
-        // Row 4
+        // Row 4: ABC | , | [1 2 / 3 4] | SBoard | . | Enter
         BottomControlRow(
             modeLabel = "ABC",
             onModeClick = onAbcClick,
-            onGlobeClick = onGlobeClick,
+            onGlobeClick = null,
             onNumpadClick = onNumpadClick,
             onCommaClick = { onSymbolClick(",") },
             onSpaceClick = onSpaceClick,
@@ -148,7 +148,7 @@ fun SymbolsKeyboard(
             onEnterClick = onEnterClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .height(44.dp)
         )
     }
 }
@@ -159,17 +159,18 @@ private fun SymbolKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SBoardTheme.colors
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        color = ScanKeysColors.KeySurface,
+        color = colors.keySurface,
         modifier = modifier
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = ScanKeysColors.TextPrimary,
-                fontSize = 19.sp,
+                color = colors.textPrimary,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Normal
             )
         }

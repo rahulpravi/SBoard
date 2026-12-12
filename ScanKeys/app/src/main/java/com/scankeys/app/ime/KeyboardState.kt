@@ -38,6 +38,7 @@ data class KeyboardUiState(
     val shiftState: ShiftState = ShiftState.OFF,
     val symbolPage: SymbolPage = SymbolPage.PRIMARY,
     val scanHistory: List<ScanHistoryEntity> = emptyList(),
+    val currentSuggestions: List<String> = emptyList(),
     val autoEnterEnabled: Boolean = false,
     val flashlightEnabled: Boolean = false,
     val isManualScanMode: Boolean = false,
