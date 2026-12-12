@@ -1,8 +1,12 @@
 package com.scankeys.app.ime
 
 import android.Manifest
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
 import android.os.Build
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -37,16 +41,21 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.scankeys.app.data.ClipboardDao
 import com.scankeys.app.data.LearnedWordDao
 import com.scankeys.app.data.ScanHistoryDao
 import com.scankeys.app.data.ScanHistoryDatabase
 import com.scankeys.app.data.ScanHistoryEntity
+import com.scankeys.app.ui.components.ClipboardPanel
+import com.scankeys.app.ui.components.EmojiPanel
 import com.scankeys.app.ui.components.HistorySheet
 import com.scankeys.app.ui.components.NumpadKeyboard
+import com.scankeys.app.ui.components.QrGeneratorPanel
 import com.scankeys.app.ui.components.QwertyKeyboard
 import com.scankeys.app.ui.components.SymbolsKeyboard
 import com.scankeys.app.ui.components.TopUtilityBar
 import com.scankeys.app.ui.scanner.InlineScannerPanel
+import com.scankeys.app.ui.scanner.SmartQrParser
 import com.scankeys.app.ui.theme.KeyboardBaseTheme
 import com.scankeys.app.ui.theme.SBoardTheme
 import com.scankeys.app.ui.theme.SBoardThemeConfig
@@ -63,7 +72,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * ScanKeys InputMethodService implementing LifecycleOwner, ViewModelStoreOwner,
+ * SBoard InputMethodService implementing LifecycleOwner, ViewModelStoreOwner,
  * and SavedStateRegistryOwner so Jetpack Compose and CameraX bind cleanly.
  */
 class ScanKeysImeService :
@@ -81,8 +90,20 @@ class ScanKeysImeService :
     private lateinit var actionHandler: ImeActionHandler
     private lateinit var scanHistoryDao: ScanHistoryDao
     private lateinit var learnedWordDao: LearnedWordDao
+    private lateinit var clipboardDao: ClipboardDao
     private lateinit var themePreferences: ThemePreferences
     private val offlineDictionary = OfflineDictionary()
+
+    private val clipboardManager: ClipboardManager? by lazy {
+        getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    }
+
+    private val primaryClipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        captureClipboardClip()
+    }
+
+    @Volatile
+    private var isClipboardListenerRegistered: Boolean = false
 
     @Volatile
     private var suppressNextSelectionSuggestions: Boolean = false
@@ -108,13 +129,17 @@ class ScanKeysImeService :
         val database = ScanHistoryDatabase.getInstance(this)
         scanHistoryDao = database.scanHistoryDao()
         learnedWordDao = database.learnedWordDao()
+        clipboardDao = database.clipboardDao()
         themePreferences = ThemePreferences.getInstance(this)
+
+        _uiState.update { it.copy(recentEmojis = themePreferences.getRecentEmojis()) }
 
         serviceScope.launch {
             offlineDictionary.load(applicationContext, learnedWordDao)
         }
 
         observeLocalHistory()
+        observeClipboardItems()
         observeThemePreferences()
         refreshCameraPermission()
     }
@@ -155,6 +180,7 @@ class ScanKeysImeService :
         syncImeNavigationBar(themePreferences.config.value)
         refreshCameraPermission()
         clearSuggestions()
+        updateAutoCapitalize()
     }
 
     override fun onUpdateSelection(
@@ -178,23 +204,27 @@ class ScanKeysImeService :
             clearSuggestions()
             return
         }
-        if (_uiState.value.mode == KeyboardMode.TYPING ||
-            _uiState.value.mode == KeyboardMode.SYMBOLS ||
-            _uiState.value.mode == KeyboardMode.NUMPAD
-        ) {
-            refreshSuggestions()
+        if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
+            if (_uiState.value.mode == KeyboardMode.TYPING ||
+                _uiState.value.mode == KeyboardMode.SYMBOLS ||
+                _uiState.value.mode == KeyboardMode.NUMPAD
+            ) {
+                refreshSuggestions()
+            }
+            updateAutoCapitalize()
         }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        // Release camera, clear suggestions, and turn off torch immediately when the keyboard hides
+        // Release camera, clear transient strips, and turn off torch when the keyboard hides
         _uiState.update {
             it.copy(
                 mode = if (it.mode == KeyboardMode.SCANNER) KeyboardMode.TYPING else it.mode,
                 flashlightEnabled = false,
                 pendingManualCode = null,
-                currentSuggestions = emptyList()
+                currentSuggestions = emptyList(),
+                smartQrChips = emptyList()
             )
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -204,6 +234,8 @@ class ScanKeysImeService :
     override fun onDestroy() {
         super.onDestroy()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        updateClipboardListener(enabled = false)
+        actionHandler.release()
         store.clear()
         serviceScope.cancel()
     }
@@ -212,6 +244,14 @@ class ScanKeysImeService :
         serviceScope.launch {
             scanHistoryDao.observeRecentScans().collect { history ->
                 _uiState.update { it.copy(scanHistory = history) }
+            }
+        }
+    }
+
+    private fun observeClipboardItems() {
+        serviceScope.launch {
+            clipboardDao.observeAll().collect { clips ->
+                _uiState.update { it.copy(clipboardItems = clips) }
             }
         }
     }
@@ -231,13 +271,32 @@ class ScanKeysImeService :
     private fun observeThemePreferences() {
         serviceScope.launch {
             themePreferences.config.collect { config ->
-                actionHandler.hapticEnabled = config.hapticEnabled
+                actionHandler.vibrateOnKeypress = config.vibrateOnKeypress
+                actionHandler.soundOnKeypress = config.soundOnKeypress
+                actionHandler.beepOnScan = config.beepOnScan
+                actionHandler.vibrateOnScan = config.vibrateOnScan
+                actionHandler.enableDoubleSpacePeriod = config.enableDoubleSpacePeriod
+
+                updateClipboardListener(enabled = config.enableClipboard)
                 syncImeNavigationBar(config)
+
                 _uiState.update { state ->
+                    val nextMode = when {
+                        state.mode == KeyboardMode.EMOJI && !config.enableEmojiPicker -> KeyboardMode.TYPING
+                        state.mode == KeyboardMode.CLIPBOARD && !config.enableClipboard -> KeyboardMode.TYPING
+                        state.mode == KeyboardMode.QR_GENERATOR && !config.enableReverseQr -> KeyboardMode.TYPING
+                        else -> state.mode
+                    }
                     state.copy(
+                        mode = nextMode,
                         isManualScanMode = config.defaultManualScan,
                         currentSuggestions = if (config.enableWordSuggestions) {
                             state.currentSuggestions
+                        } else {
+                            emptyList()
+                        },
+                        smartQrChips = if (config.enableSmartQrParser) {
+                            state.smartQrChips
                         } else {
                             emptyList()
                         }
@@ -247,12 +306,69 @@ class ScanKeysImeService :
         }
     }
 
+    private fun updateClipboardListener(enabled: Boolean) {
+        val manager = clipboardManager ?: return
+        if (enabled && !isClipboardListenerRegistered) {
+            runCatching {
+                manager.addPrimaryClipChangedListener(primaryClipListener)
+                isClipboardListenerRegistered = true
+                captureClipboardClip()
+            }
+        } else if (!enabled && isClipboardListenerRegistered) {
+            runCatching {
+                manager.removePrimaryClipChangedListener(primaryClipListener)
+            }
+            isClipboardListenerRegistered = false
+        }
+    }
+
+    private fun captureClipboardClip() {
+        if (!themePreferences.config.value.enableClipboard) return
+        val manager = clipboardManager ?: return
+        val clip = runCatching { manager.primaryClip }.getOrNull() ?: return
+        if (clip.itemCount <= 0) return
+
+        // Respect Android 13+ sensitive clipboard flags (e.g., passwords / OTPs)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val isSensitive = clip.description.extras?.getBoolean(
+                ClipDescription.EXTRA_IS_SENSITIVE,
+                false
+            ) == true
+            if (isSensitive) return
+        }
+
+        val text = runCatching {
+            clip.getItemAt(0).coerceToText(this)?.toString()?.trim()
+        }.getOrNull().orEmpty()
+        if (text.isEmpty()) return
+
+        serviceScope.launch(Dispatchers.IO) {
+            clipboardDao.upsertClip(text, System.currentTimeMillis())
+        }
+    }
+
     private fun refreshCameraPermission() {
         val granted = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED
         _uiState.update { it.copy(hasCameraPermission = granted) }
+    }
+
+    private fun switchMode(targetMode: KeyboardMode, toggleToTyping: Boolean = true) {
+        _uiState.update { state ->
+            val nextMode = if (toggleToTyping && state.mode == targetMode) {
+                KeyboardMode.TYPING
+            } else {
+                targetMode
+            }
+            state.copy(
+                mode = nextMode,
+                flashlightEnabled = if (nextMode != KeyboardMode.SCANNER) false else state.flashlightEnabled,
+                pendingManualCode = null
+            )
+        }
+        actionHandler.triggerKeyFeedback()
     }
 
     private fun toggleScannerMode() {
@@ -280,18 +396,35 @@ class ScanKeysImeService :
                 pendingManualCode = null
             )
         }
-        actionHandler.triggerHaptic(isScanSuccess = false)
+        actionHandler.triggerKeyFeedback()
     }
 
-    private fun toggleHistoryMode() {
-        _uiState.update { state ->
-            val nextMode = if (state.mode == KeyboardMode.HISTORY) {
-                KeyboardMode.TYPING
-            } else {
-                KeyboardMode.HISTORY
-            }
-            state.copy(mode = nextMode, flashlightEnabled = false)
+    private fun toggleHistoryMode() = switchMode(KeyboardMode.HISTORY)
+
+    private fun toggleEmojiMode() = switchMode(KeyboardMode.EMOJI)
+
+    private fun toggleClipboardMode() = switchMode(KeyboardMode.CLIPBOARD)
+
+    private fun toggleQrGeneratorMode() {
+        if (_uiState.value.mode == KeyboardMode.QR_GENERATOR) {
+            switchMode(KeyboardMode.TYPING, toggleToTyping = false)
+            return
         }
+        val state = _uiState.value
+        val sourceText = actionHandler.getSelectedText()?.takeIf { it.isNotBlank() }
+            ?: actionHandler.getTextBeforeCursor(500)?.takeIf { it.isNotBlank() }
+            ?: state.clipboardItems.firstOrNull()?.content
+            ?: state.scanHistory.firstOrNull()?.content
+
+        _uiState.update {
+            it.copy(
+                mode = KeyboardMode.QR_GENERATOR,
+                reverseQrText = sourceText,
+                flashlightEnabled = false,
+                pendingManualCode = null
+            )
+        }
+        actionHandler.triggerKeyFeedback()
     }
 
     private fun toggleSymbolsMode() {
@@ -307,7 +440,7 @@ class ScanKeysImeService :
                 flashlightEnabled = false
             )
         }
-        actionHandler.triggerHaptic(isScanSuccess = false)
+        actionHandler.triggerKeyFeedback()
     }
 
     private fun openNumpadMode() {
@@ -317,7 +450,7 @@ class ScanKeysImeService :
                 flashlightEnabled = false
             )
         }
-        actionHandler.triggerHaptic(isScanSuccess = false)
+        actionHandler.triggerKeyFeedback()
     }
 
     private fun onShiftTapped() {
@@ -329,13 +462,35 @@ class ScanKeysImeService :
             }
             state.copy(shiftState = nextShift)
         }
-        actionHandler.triggerHaptic(isScanSuccess = false)
+        actionHandler.triggerKeyFeedback()
     }
 
     private fun toggleHistoryStrip() {
         val current = themePreferences.config.value.showHistoryStrip
         themePreferences.setShowHistoryStrip(!current)
-        actionHandler.triggerHaptic(isScanSuccess = false)
+        actionHandler.triggerKeyFeedback()
+    }
+
+    private fun updateAutoCapitalize() {
+        if (!themePreferences.config.value.autoCapitalizeSentences) {
+            if (_uiState.value.shiftState == ShiftState.ON) {
+                _uiState.update { it.copy(shiftState = ShiftState.OFF) }
+            }
+            return
+        }
+        if (_uiState.value.shiftState == ShiftState.CAPS_LOCK) return
+        val nextShift = if (actionHandler.shouldAutoCapitalizeSentence()) {
+            ShiftState.ON
+        } else {
+            ShiftState.OFF
+        }
+        _uiState.update { state ->
+            if (state.shiftState == ShiftState.CAPS_LOCK || state.shiftState == nextShift) {
+                state
+            } else {
+                state.copy(shiftState = nextShift)
+            }
+        }
     }
 
     private fun refreshSuggestions() {
@@ -369,6 +524,7 @@ class ScanKeysImeService :
         learnCurrentWordBeforeDelimiter()
         action()
         clearSuggestions()
+        updateAutoCapitalize()
     }
 
     private fun onSuggestionSelected(suggestion: String) {
@@ -380,6 +536,7 @@ class ScanKeysImeService :
                 currentSuggestions = emptyList()
             )
         }
+        updateAutoCapitalize()
     }
 
     private fun onCharacterTyped(char: String) {
@@ -425,23 +582,51 @@ class ScanKeysImeService :
     private fun commitScannedCode(rawValue: String, formatLabel: String) {
         if (rawValue.isBlank()) return
         val state = _uiState.value
+        val config = themePreferences.config.value
 
-        actionHandler.triggerHaptic(isScanSuccess = true)
-        suppressNextSelectionSuggestions = true
-        actionHandler.commitText(rawValue, haptic = false)
-        clearSuggestions()
+        actionHandler.triggerScanSuccessFeedback()
 
-        if (state.autoEnterEnabled) {
-            actionHandler.performEnter(haptic = false)
-            _uiState.update { it.copy(pendingManualCode = null) }
+        val parsedChips = if (config.enableSmartQrParser) {
+            SmartQrParser.parse(rawValue)
         } else {
+            emptyList()
+        }
+
+        if (parsedChips.isNotEmpty()) {
+            // Surface extracted UPI/Wi-Fi chips in Row 2 instead of committing the raw payload
+            clearSuggestions()
             _uiState.update {
                 it.copy(
                     mode = KeyboardMode.TYPING,
                     flashlightEnabled = false,
-                    pendingManualCode = null
+                    pendingManualCode = null,
+                    smartQrChips = parsedChips
                 )
             }
+        } else {
+            suppressNextSelectionSuggestions = true
+            actionHandler.commitText(rawValue, feedback = false)
+            clearSuggestions()
+
+            if (state.autoEnterEnabled) {
+                actionHandler.applyScanSuffix(config.scanSuffix)
+                _uiState.update {
+                    it.copy(
+                        pendingManualCode = null,
+                        smartQrChips = emptyList()
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        mode = KeyboardMode.TYPING,
+                        flashlightEnabled = false,
+                        pendingManualCode = null,
+                        smartQrChips = emptyList()
+                    )
+                }
+            }
+            updateAutoCapitalize()
         }
 
         serviceScope.launch(Dispatchers.IO) {
@@ -471,13 +656,45 @@ class ScanKeysImeService :
             TopUtilityBar(
                 isScannerActive = state.mode == KeyboardMode.SCANNER,
                 isHistoryActive = state.mode == KeyboardMode.HISTORY,
+                isEmojiActive = state.mode == KeyboardMode.EMOJI,
+                isClipboardActive = state.mode == KeyboardMode.CLIPBOARD,
+                isQrGeneratorActive = state.mode == KeyboardMode.QR_GENERATOR,
                 showHistoryStrip = themeConfig.showHistoryStrip,
                 enableWordSuggestions = themeConfig.enableWordSuggestions,
+                enableEmojiPicker = themeConfig.enableEmojiPicker,
+                enableSmartQrParser = themeConfig.enableSmartQrParser,
+                enableClipboard = themeConfig.enableClipboard,
+                enableReverseQr = themeConfig.enableReverseQr,
+                isManualScanMode = state.isManualScanMode,
+                autoEnterEnabled = state.autoEnterEnabled,
+                scanSuffix = themeConfig.scanSuffix,
+                flashlightEnabled = state.flashlightEnabled,
                 currentSuggestions = state.currentSuggestions,
+                smartQrChips = state.smartQrChips,
                 recentScans = state.scanHistory.take(10),
                 onScanClick = ::toggleScannerMode,
                 onToggleHistoryStrip = ::toggleHistoryStrip,
+                onToggleManualScanMode = ::toggleManualScanMode,
+                onToggleAutoEnter = {
+                    _uiState.update { it.copy(autoEnterEnabled = !it.autoEnterEnabled) }
+                    actionHandler.triggerKeyFeedback()
+                },
+                onToggleFlashlight = {
+                    _uiState.update { it.copy(flashlightEnabled = !it.flashlightEnabled) }
+                    actionHandler.triggerKeyFeedback()
+                },
+                onEmojiClick = ::toggleEmojiMode,
+                onClipboardClick = ::toggleClipboardMode,
+                onReverseQrClick = ::toggleQrGeneratorMode,
                 onSuggestionClick = ::onSuggestionSelected,
+                onSmartQrChipClick = { chip ->
+                    suppressNextSelectionSuggestions = true
+                    actionHandler.commitText(chip.value)
+                    clearSuggestions()
+                },
+                onDismissSmartQr = {
+                    _uiState.update { it.copy(smartQrChips = emptyList()) }
+                },
                 onRecentChipClick = { text ->
                     actionHandler.commitText(text)
                     clearSuggestions()
@@ -503,10 +720,11 @@ class ScanKeysImeService :
                             onBackspaceClick = {
                                 actionHandler.deleteBackward()
                                 refreshSuggestions()
+                                updateAutoCapitalize()
                             },
                             onSymbolsClick = ::toggleSymbolsMode,
                             onGlobeClick = { actionHandler.switchToNextIme() },
-                            onSpaceClick = { commitDelimiterAction { actionHandler.commitText(" ") } },
+                            onSpaceClick = { commitDelimiterAction { actionHandler.handleSpaceTap() } },
                             onCursorDrag = { steps ->
                                 actionHandler.moveCursor(steps)
                                 refreshSuggestions()
@@ -530,15 +748,16 @@ class ScanKeysImeService :
                                     }
                                     current.copy(symbolPage = nextPage)
                                 }
-                                actionHandler.triggerHaptic(isScanSuccess = false)
+                                actionHandler.triggerKeyFeedback()
                             },
                             onBackspaceClick = {
                                 actionHandler.deleteBackward()
                                 refreshSuggestions()
+                                updateAutoCapitalize()
                             },
                             onAbcClick = ::toggleSymbolsMode,
                             onNumpadClick = ::openNumpadMode,
-                            onSpaceClick = { commitDelimiterAction { actionHandler.commitText(" ") } },
+                            onSpaceClick = { commitDelimiterAction { actionHandler.handleSpaceTap() } },
                             onCursorDrag = { steps ->
                                 actionHandler.moveCursor(steps)
                                 refreshSuggestions()
@@ -554,7 +773,7 @@ class ScanKeysImeService :
                             },
                             onAbcClick = {
                                 _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
-                                actionHandler.triggerHaptic(isScanSuccess = false)
+                                actionHandler.triggerKeyFeedback()
                             },
                             onSymbolsClick = {
                                 _uiState.update {
@@ -563,14 +782,79 @@ class ScanKeysImeService :
                                         symbolPage = SymbolPage.PRIMARY
                                     )
                                 }
-                                actionHandler.triggerHaptic(isScanSuccess = false)
+                                actionHandler.triggerKeyFeedback()
                             },
                             onBackspaceClick = {
                                 actionHandler.deleteBackward()
                                 refreshSuggestions()
+                                updateAutoCapitalize()
                             },
-                            onSpaceClick = { commitDelimiterAction { actionHandler.commitText(" ") } },
+                            onSpaceClick = { commitDelimiterAction { actionHandler.handleSpaceTap() } },
                             onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } }
+                        )
+                    }
+
+                    KeyboardMode.EMOJI -> {
+                        EmojiPanel(
+                            recentEmojis = state.recentEmojis,
+                            onEmojiClick = { emoji ->
+                                actionHandler.commitText(emoji)
+                                val updatedRecents = themePreferences.recordRecentEmoji(emoji)
+                                _uiState.update { it.copy(recentEmojis = updatedRecents) }
+                            },
+                            onAbcClick = {
+                                _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
+                                actionHandler.triggerKeyFeedback()
+                            },
+                            onSpaceClick = {
+                                actionHandler.commitText(
+                                    text = " ",
+                                    soundEffect = AudioManager.FX_KEYPRESS_SPACEBAR
+                                )
+                            },
+                            onBackspaceClick = {
+                                actionHandler.deleteBackward()
+                            }
+                        )
+                    }
+
+                    KeyboardMode.CLIPBOARD -> {
+                        ClipboardPanel(
+                            items = state.clipboardItems,
+                            onPasteItem = { item ->
+                                suppressNextSelectionSuggestions = true
+                                actionHandler.commitText(item.content)
+                                clearSuggestions()
+                            },
+                            onTogglePin = { item ->
+                                serviceScope.launch(Dispatchers.IO) {
+                                    clipboardDao.setPinned(item.id, !item.isPinned)
+                                }
+                                actionHandler.triggerKeyFeedback()
+                            },
+                            onDeleteItem = { item ->
+                                serviceScope.launch(Dispatchers.IO) {
+                                    clipboardDao.deleteById(item.id)
+                                }
+                            },
+                            onClearUnpinned = {
+                                serviceScope.launch(Dispatchers.IO) {
+                                    clipboardDao.clearUnpinned()
+                                }
+                            },
+                            onClose = {
+                                _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
+                            }
+                        )
+                    }
+
+                    KeyboardMode.QR_GENERATOR -> {
+                        QrGeneratorPanel(
+                            sourceText = state.reverseQrText,
+                            onClose = {
+                                _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
+                                actionHandler.triggerKeyFeedback()
+                            }
                         )
                     }
 
@@ -578,7 +862,6 @@ class ScanKeysImeService :
                         InlineScannerPanel(
                             lifecycleOwner = this@ScanKeysImeService,
                             hasCameraPermission = state.hasCameraPermission,
-                            autoEnterEnabled = state.autoEnterEnabled,
                             flashlightEnabled = state.flashlightEnabled,
                             isManualScanMode = state.isManualScanMode,
                             pendingManualCode = state.pendingManualCode,
@@ -591,15 +874,6 @@ class ScanKeysImeService :
                                     )
                                 }
                             },
-                            onToggleAutoEnter = {
-                                _uiState.update { it.copy(autoEnterEnabled = !it.autoEnterEnabled) }
-                                actionHandler.triggerHaptic(isScanSuccess = false)
-                            },
-                            onToggleFlashlight = {
-                                _uiState.update { it.copy(flashlightEnabled = !it.flashlightEnabled) }
-                                actionHandler.triggerHaptic(isScanSuccess = false)
-                            },
-                            onToggleManualScanMode = ::toggleManualScanMode,
                             onManualCapture = ::onManualCapture,
                             onRequestPermission = { actionHandler.openSettings() },
                             onAutoBarcodeDetected = ::onAutoBarcodeDetected,

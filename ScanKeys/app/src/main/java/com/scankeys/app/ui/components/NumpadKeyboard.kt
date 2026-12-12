@@ -51,14 +51,14 @@ fun NumpadKeyboard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         // Row 1: 1 | 2 | 3 | ABC
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .height(50.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("1", "2", "3").forEach { digit ->
@@ -83,7 +83,7 @@ fun NumpadKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .height(50.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("4", "5", "6").forEach { digit ->
@@ -108,7 +108,7 @@ fun NumpadKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .height(50.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("7", "8", "9").forEach { digit ->
@@ -132,7 +132,7 @@ fun NumpadKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .height(50.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             NumpadDigitKey(

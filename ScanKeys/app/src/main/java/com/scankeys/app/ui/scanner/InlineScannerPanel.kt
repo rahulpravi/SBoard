@@ -21,16 +21,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FlashlightOff
-import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,14 +63,10 @@ import java.util.concurrent.Executors
 fun InlineScannerPanel(
     lifecycleOwner: LifecycleOwner,
     hasCameraPermission: Boolean,
-    autoEnterEnabled: Boolean,
     flashlightEnabled: Boolean,
     isManualScanMode: Boolean,
     pendingManualCode: String?,
     onClose: () -> Unit,
-    onToggleAutoEnter: () -> Unit,
-    onToggleFlashlight: () -> Unit,
-    onToggleManualScanMode: () -> Unit,
     onManualCapture: () -> Unit,
     onRequestPermission: () -> Unit,
     onAutoBarcodeDetected: (rawValue: String, formatLabel: String) -> Unit,
@@ -183,106 +173,14 @@ fun InlineScannerPanel(
 
     val colors = SBoardTheme.colors
 
-    Column(
+    // CameraX PreviewView starts immediately below TopUtilityBar Row 1
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(220.dp)
+            .height(250.dp)
             .background(colors.background)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        // Scanner controls row: Auto/Manual toggle, Auto-Enter toggle, and Flashlight
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Compact Auto / Manual mode pill toggle
-                Surface(
-                    onClick = onToggleManualScanMode,
-                    shape = RoundedCornerShape(50),
-                    color = if (isManualScanMode) colors.keyPressed else colors.keySurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isManualScanMode) colors.accent else colors.chipBorder
-                    ),
-                    modifier = Modifier.height(28.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isManualScanMode) "Manual" else "Auto",
-                            color = if (isManualScanMode) {
-                                colors.textPrimary
-                            } else {
-                                colors.textSecondary
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-
-                // Auto-Enter (Batch Mode) toggle
-                Surface(
-                    onClick = onToggleAutoEnter,
-                    shape = RoundedCornerShape(50),
-                    color = if (autoEnterEnabled) colors.keyPressed else colors.keySurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (autoEnterEnabled) colors.accent else colors.chipBorder
-                    ),
-                    modifier = Modifier.height(28.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (autoEnterEnabled) "Auto-Enter: ON" else "Auto-Enter",
-                            color = if (autoEnterEnabled) {
-                                colors.textPrimary
-                            } else {
-                                colors.textSecondary
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-
-            IconButton(
-                onClick = onToggleFlashlight,
-                modifier = Modifier.size(30.dp)
-            ) {
-                Icon(
-                    imageVector = if (flashlightEnabled) {
-                        Icons.Rounded.FlashlightOn
-                    } else {
-                        Icons.Rounded.FlashlightOff
-                    },
-                    contentDescription = "Toggle flashlight",
-                    tint = if (flashlightEnabled) {
-                        colors.accent
-                    } else {
-                        colors.textSecondary
-                    },
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // CameraX PreviewView with center crosshair reticle & optional Manual Capture bar
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -473,7 +371,7 @@ private fun MissingCameraPermissionView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(220.dp)
+            .height(250.dp)
             .background(colors.background)
             .padding(16.dp),
         verticalArrangement = Arrangement.Center,

@@ -8,11 +8,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Local-only Room database for ScanKeys scan history and learned vocabulary.
+ * Local-only Room database for SBoard scan history, learned vocabulary, and clipboard snippets.
  */
 @Database(
-    entities = [ScanHistoryEntity::class, LearnedWordEntity::class],
-    version = 2,
+    entities = [ScanHistoryEntity::class, LearnedWordEntity::class, ClipboardEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class ScanHistoryDatabase : RoomDatabase() {
@@ -20,6 +20,8 @@ abstract class ScanHistoryDatabase : RoomDatabase() {
     abstract fun scanHistoryDao(): ScanHistoryDao
 
     abstract fun learnedWordDao(): LearnedWordDao
+
+    abstract fun clipboardDao(): ClipboardDao
 
     companion object {
         @Volatile
@@ -40,6 +42,21 @@ abstract class ScanHistoryDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `clipboard_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        `timestamp` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): ScanHistoryDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -47,10 +64,12 @@ abstract class ScanHistoryDatabase : RoomDatabase() {
                     ScanHistoryDatabase::class.java,
                     "scankeys_history.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }
             }
         }
     }
 }
+

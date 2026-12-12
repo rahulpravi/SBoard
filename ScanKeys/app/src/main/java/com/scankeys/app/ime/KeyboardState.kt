@@ -1,5 +1,6 @@
 package com.scankeys.app.ime
 
+import com.scankeys.app.data.ClipboardEntity
 import com.scankeys.app.data.ScanHistoryEntity
 
 /**
@@ -9,6 +10,9 @@ enum class KeyboardMode {
     TYPING,
     SYMBOLS,
     NUMPAD,
+    EMOJI,
+    CLIPBOARD,
+    QR_GENERATOR,
     SCANNER,
     HISTORY
 }
@@ -31,6 +35,14 @@ enum class SymbolPage {
 }
 
 /**
+ * Quick-tap extracted value chip produced by SmartQrParser for UPI or Wi-Fi QR payloads.
+ */
+data class SmartQrChip(
+    val label: String,
+    val value: String
+)
+
+/**
  * Immutable UI state for the ScanKeys IME surface.
  */
 data class KeyboardUiState(
@@ -38,7 +50,11 @@ data class KeyboardUiState(
     val shiftState: ShiftState = ShiftState.OFF,
     val symbolPage: SymbolPage = SymbolPage.PRIMARY,
     val scanHistory: List<ScanHistoryEntity> = emptyList(),
+    val clipboardItems: List<ClipboardEntity> = emptyList(),
     val currentSuggestions: List<String> = emptyList(),
+    val smartQrChips: List<SmartQrChip> = emptyList(),
+    val reverseQrText: String? = null,
+    val recentEmojis: List<String> = emptyList(),
     val autoEnterEnabled: Boolean = false,
     val flashlightEnabled: Boolean = false,
     val isManualScanMode: Boolean = false,

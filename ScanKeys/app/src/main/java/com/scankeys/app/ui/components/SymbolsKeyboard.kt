@@ -53,14 +53,14 @@ fun SymbolsKeyboard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         // Row 1
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(48.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             row1.forEach { symbol ->
@@ -78,7 +78,7 @@ fun SymbolsKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(48.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             row2.forEach { symbol ->
@@ -96,7 +96,7 @@ fun SymbolsKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(48.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Surface(
@@ -148,7 +148,7 @@ fun SymbolsKeyboard(
             onEnterClick = onEnterClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(48.dp)
         )
     }
 }

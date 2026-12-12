@@ -72,6 +72,9 @@ dependencies {
     // Bundled offline ML Kit Barcode Scanning (no Play Services download delay)
     implementation(libs.mlkit.barcode.scanning)
 
+    // Pure offline Java QR generator for Text-to-QR
+    implementation(libs.zxing.core)
+
     // Room local offline database
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

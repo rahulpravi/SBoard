@@ -20,7 +20,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ViewStream
@@ -31,50 +37,75 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scankeys.app.data.ScanHistoryEntity
+import com.scankeys.app.ime.SmartQrChip
 import com.scankeys.app.ui.theme.SBoardTheme
+import com.scankeys.app.ui.theme.ScanSuffix
 
 /**
  * Two-row utility header above the keyboard / scanner area:
- * - Row 1: Primary bar (Scan/Close pill, History Strip toggle, open slot, History & Settings icons).
- * - Row 2: Smart unified strip showing live word suggestions when typing, or recent scan chips
- *   when showHistoryStrip is ON, collapsing to 0.dp when neither applies.
+ * - Row 1: Primary bar with feature-flagged icons (Emoji, Clipboard, Make QR, History, Settings),
+ *   or merged scanner controls (Auto/Manual, Auto-Suffix, Flashlight) when scanner is active.
+ * - Row 2: Smart unified strip showing live Word Suggestions, Smart UPI/Wi-Fi QR Chips,
+ *   or Recent Scan Chips (collapsed when inactive or while scanning).
  */
 @Composable
 fun TopUtilityBar(
     isScannerActive: Boolean,
     isHistoryActive: Boolean,
+    isEmojiActive: Boolean,
+    isClipboardActive: Boolean,
+    isQrGeneratorActive: Boolean,
     showHistoryStrip: Boolean,
     enableWordSuggestions: Boolean,
+    enableEmojiPicker: Boolean,
+    enableSmartQrParser: Boolean,
+    enableClipboard: Boolean,
+    enableReverseQr: Boolean,
+    isManualScanMode: Boolean,
+    autoEnterEnabled: Boolean,
+    scanSuffix: ScanSuffix,
+    flashlightEnabled: Boolean,
     currentSuggestions: List<String>,
+    smartQrChips: List<SmartQrChip>,
     recentScans: List<ScanHistoryEntity>,
     onScanClick: () -> Unit,
     onToggleHistoryStrip: () -> Unit,
+    onToggleManualScanMode: () -> Unit,
+    onToggleAutoEnter: () -> Unit,
+    onToggleFlashlight: () -> Unit,
+    onEmojiClick: () -> Unit,
+    onClipboardClick: () -> Unit,
+    onReverseQrClick: () -> Unit,
     onSuggestionClick: (String) -> Unit,
+    onSmartQrChipClick: (SmartQrChip) -> Unit,
+    onDismissSmartQr: () -> Unit,
     onRecentChipClick: (String) -> Unit,
     onHistoryClick: () -> Unit,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
-    val showSuggestionsRow = enableWordSuggestions && currentSuggestions.isNotEmpty()
-    val showHistoryRow = !showSuggestionsRow && showHistoryStrip && recentScans.isNotEmpty()
+    val showSuggestionsRow = !isScannerActive && enableWordSuggestions && currentSuggestions.isNotEmpty()
+    val showSmartQrRow = !isScannerActive && !showSuggestionsRow && enableSmartQrParser && smartQrChips.isNotEmpty()
+    val showHistoryRow = !isScannerActive && !showSuggestionsRow && !showSmartQrRow && showHistoryStrip && recentScans.isNotEmpty()
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.background)
     ) {
-        // Row 1: Primary Feature Bar
+        // Row 1: Primary Feature Bar (40.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(40.dp)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Accent Scan / Close pill button
@@ -85,86 +116,142 @@ fun TopUtilityBar(
                 modifier = Modifier.height(30.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.QrCodeScanner,
-                        contentDescription = "Scan barcode or QR",
+                        contentDescription = if (isScannerActive) "Close scanner" else "Scan barcode or QR",
                         tint = colors.onAccent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (isScannerActive) "Close" else "Scan",
                         color = colors.onAccent,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            if (isScannerActive) {
+                Spacer(modifier = Modifier.weight(1f))
 
-            // History Strip ON/OFF toggle right next to the Scan pill
-            Surface(
-                onClick = onToggleHistoryStrip,
-                shape = RoundedCornerShape(50),
-                color = if (showHistoryStrip) colors.keyPressed else colors.keySurface,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (showHistoryStrip) colors.accent else colors.chipBorder
-                ),
-                modifier = Modifier.size(30.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.ViewStream,
-                        contentDescription = if (showHistoryStrip) {
-                            "Hide recent scans strip"
-                        } else {
-                            "Show recent scans strip"
-                        },
-                        tint = if (showHistoryStrip) colors.accent else colors.textSecondary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-
-            // Reserved open center area for upcoming quick-action feature icons
-            Spacer(modifier = Modifier.weight(1f))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onHistoryClick,
-                    modifier = Modifier.size(32.dp)
+                // Scanner controls merged directly into Row 1
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
+                    ScannerTogglePill(
+                        text = if (isManualScanMode) "Manual" else "Auto",
+                        isActive = isManualScanMode,
+                        onClick = onToggleManualScanMode
+                    )
+
+                    val suffixLabel = if (scanSuffix == ScanSuffix.NONE) {
+                        if (autoEnterEnabled) "Batch: ON" else "Batch"
+                    } else {
+                        if (autoEnterEnabled) "Auto-${scanSuffix.label}: ON" else "Auto-${scanSuffix.label}"
+                    }
+                    ScannerTogglePill(
+                        text = suffixLabel,
+                        isActive = autoEnterEnabled,
+                        onClick = onToggleAutoEnter
+                    )
+
+                    IconButton(
+                        onClick = onToggleFlashlight,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (flashlightEnabled) {
+                                Icons.Rounded.FlashlightOn
+                            } else {
+                                Icons.Rounded.FlashlightOff
+                            },
+                            contentDescription = "Toggle flashlight",
+                            tint = if (flashlightEnabled) colors.accent else colors.textSecondary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.width(5.dp))
+
+                // History Strip ON/OFF toggle right next to the Scan pill
+                Surface(
+                    onClick = onToggleHistoryStrip,
+                    shape = RoundedCornerShape(50),
+                    color = if (showHistoryStrip) colors.keyPressed else colors.keySurface,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (showHistoryStrip) colors.accent else colors.chipBorder
+                    ),
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.ViewStream,
+                            contentDescription = if (showHistoryStrip) {
+                                "Hide recent scans strip"
+                            } else {
+                                "Show recent scans strip"
+                            },
+                            tint = if (showHistoryStrip) colors.accent else colors.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Feature-flagged utility icons + History + Settings
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (enableEmojiPicker) {
+                        UtilityIconButton(
+                            icon = Icons.Rounded.EmojiEmotions,
+                            contentDescription = "Emoji picker",
+                            isActive = isEmojiActive,
+                            onClick = onEmojiClick
+                        )
+                    }
+                    if (enableClipboard) {
+                        UtilityIconButton(
+                            icon = Icons.Rounded.ContentPaste,
+                            contentDescription = "Clipboard snippets",
+                            isActive = isClipboardActive,
+                            onClick = onClipboardClick
+                        )
+                    }
+                    if (enableReverseQr) {
+                        UtilityIconButton(
+                            icon = Icons.Rounded.QrCode2,
+                            contentDescription = "Text to QR",
+                            isActive = isQrGeneratorActive,
+                            onClick = onReverseQrClick
+                        )
+                    }
+                    UtilityIconButton(
+                        icon = Icons.Rounded.History,
                         contentDescription = "Scan history",
-                        tint = if (isHistoryActive) {
-                            colors.textPrimary
-                        } else {
-                            colors.textSecondary
-                        },
-                        modifier = Modifier.size(20.dp)
+                        isActive = isHistoryActive,
+                        onClick = onHistoryClick
                     )
-                }
-                IconButton(
-                    onClick = onSettingsClick,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
+                    UtilityIconButton(
+                        icon = Icons.Rounded.Settings,
                         contentDescription = "Settings",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(19.dp)
+                        isActive = false,
+                        onClick = onSettingsClick
                     )
                 }
             }
         }
 
-        // Row 2: Smart Unified Strip (Word Suggestions -> Recent Scan Chips -> Collapsed)
+        // Row 2: Smart Unified Strip (Suggestions -> Smart QR Chips -> Recent Scans -> Collapsed)
         when {
             showSuggestionsRow -> {
                 LazyRow(
@@ -180,29 +267,51 @@ fun TopUtilityBar(
                         items = currentSuggestions,
                         key = { index, word -> "$index-$word" }
                     ) { index, suggestion ->
+                        StripPillChip(
+                            text = suggestion,
+                            highlighted = index == 0,
+                            maxWidthDp = 148,
+                            onClick = { onSuggestionClick(suggestion) }
+                        )
+                    }
+                }
+            }
+
+            showSmartQrRow -> {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .background(colors.background),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    itemsIndexed(
+                        items = smartQrChips,
+                        key = { index, chip -> "$index-${chip.label}" }
+                    ) { index, chip ->
+                        StripPillChip(
+                            text = chip.label,
+                            highlighted = index == 0,
+                            maxWidthDp = 190,
+                            onClick = { onSmartQrChipClick(chip) }
+                        )
+                    }
+                    item(key = "dismiss_smart_qr") {
                         Surface(
-                            onClick = { onSuggestionClick(suggestion) },
+                            onClick = onDismissSmartQr,
                             shape = RoundedCornerShape(50),
-                            color = colors.keySurface,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (index == 0) colors.accent else colors.chipBorder
-                            ),
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .widthIn(min = 52.dp, max = 148.dp)
+                            color = colors.secondaryKey,
+                            border = BorderStroke(1.dp, colors.chipBorder),
+                            modifier = Modifier.size(26.dp)
                         ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = suggestion,
-                                    color = colors.textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss QR chips",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
@@ -224,31 +333,103 @@ fun TopUtilityBar(
                         items = recentScans.take(10),
                         key = { it.id }
                     ) { scan ->
-                        Surface(
-                            onClick = { onRecentChipClick(scan.content) },
-                            shape = RoundedCornerShape(50),
-                            color = colors.keySurface,
-                            border = BorderStroke(1.dp, colors.chipBorder),
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .widthIn(max = 160.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = scan.content,
-                                    color = colors.textPrimary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        StripPillChip(
+                            text = scan.content,
+                            highlighted = false,
+                            maxWidthDp = 160,
+                            onClick = { onRecentChipClick(scan.content) }
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ScannerTogglePill(
+    text: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = SBoardTheme.colors
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (isActive) colors.keyPressed else colors.keySurface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isActive) colors.accent else colors.chipBorder
+        ),
+        modifier = Modifier.height(28.dp)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                color = if (isActive) colors.textPrimary else colors.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun UtilityIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = SBoardTheme.colors
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(29.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (isActive) colors.accent else colors.textSecondary,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+@Composable
+private fun StripPillChip(
+    text: String,
+    highlighted: Boolean,
+    maxWidthDp: Int,
+    onClick: () -> Unit
+) {
+    val colors = SBoardTheme.colors
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = colors.keySurface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (highlighted) colors.accent else colors.chipBorder
+        ),
+        modifier = Modifier
+            .fillMaxHeight()
+            .widthIn(min = 48.dp, max = maxWidthDp.dp)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                color = colors.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

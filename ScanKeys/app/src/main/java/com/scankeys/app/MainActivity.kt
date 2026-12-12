@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,6 +84,7 @@ import com.scankeys.app.ui.theme.KeyboardBaseTheme
 import com.scankeys.app.ui.theme.SBoardTheme
 import com.scankeys.app.ui.theme.SBoardThemeConfig
 import com.scankeys.app.ui.theme.ScanKeysTheme
+import com.scankeys.app.ui.theme.ScanSuffix
 import com.scankeys.app.ui.theme.ThemePreferences
 
 private enum class MainTab {
@@ -647,47 +649,192 @@ private fun SettingsTab(
             }
         }
 
-        // Behavior toggles
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "Keyboard & Scanner",
-                color = colors.textSecondary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+        // Feedback section
+        SettingsSectionCard(title = "Feedback") {
+            SettingSwitchRow(
+                title = "Beep on scan",
+                subtitle = "Play a crisp beep when a QR or barcode is scanned",
+                checked = themeConfig.beepOnScan,
+                onCheckedChange = { themePreferences.setBeepOnScan(it) }
             )
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = colors.keySurface,
-                border = BorderStroke(1.dp, colors.chipBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    SettingSwitchRow(
-                        title = "Word Suggestions (Offline)",
-                        subtitle = "Suggest English & learned words without internet",
-                        checked = themeConfig.enableWordSuggestions,
-                        onCheckedChange = { themePreferences.setEnableWordSuggestions(it) }
-                    )
-                    HorizontalDivider(color = colors.chipBorder)
-                    SettingSwitchRow(
-                        title = "Haptic Feedback",
-                        subtitle = "Vibrate on keypress and barcode detection",
-                        checked = themeConfig.hapticEnabled,
-                        onCheckedChange = { themePreferences.setHapticEnabled(it) }
-                    )
-                    HorizontalDivider(color = colors.chipBorder)
-                    SettingSwitchRow(
-                        title = "Default Scan Mode: ${if (themeConfig.defaultManualScan) "Manual" else "Auto"}",
-                        subtitle = if (themeConfig.defaultManualScan) {
-                            "Aim crosshair and tap Capture to commit"
-                        } else {
-                            "Auto-commit center barcode immediately"
-                        },
-                        checked = themeConfig.defaultManualScan,
-                        onCheckedChange = { themePreferences.setDefaultManualScan(it) }
-                    )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Vibrate on scan",
+                subtitle = "Short haptic pulse on successful barcode detection",
+                checked = themeConfig.vibrateOnScan,
+                onCheckedChange = { themePreferences.setVibrateOnScan(it) }
+            )
+        }
+
+        // Typing section
+        SettingsSectionCard(title = "Typing") {
+            SettingSwitchRow(
+                title = "Vibrate on keypress",
+                subtitle = "Subtle haptic feedback when tapping keys",
+                checked = themeConfig.vibrateOnKeypress,
+                onCheckedChange = { themePreferences.setVibrateOnKeypress(it) }
+            )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Sound on keypress",
+                subtitle = "Play system keypress sounds while typing",
+                checked = themeConfig.soundOnKeypress,
+                onCheckedChange = { themePreferences.setSoundOnKeypress(it) }
+            )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Auto-capitalise sentences",
+                subtitle = "Capitalise the first letter at the start of sentences",
+                checked = themeConfig.autoCapitalizeSentences,
+                onCheckedChange = { themePreferences.setAutoCapitalizeSentences(it) }
+            )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Word suggestions",
+                subtitle = "Suggest English & learned words offline",
+                checked = themeConfig.enableWordSuggestions,
+                onCheckedChange = { themePreferences.setEnableWordSuggestions(it) }
+            )
+        }
+
+        // Features section (feature flags dynamically show/hide IME features)
+        SettingsSectionCard(title = "Features") {
+            SettingSwitchRow(
+                title = "Emoji picker",
+                subtitle = "Offline categorized emoji grid & recent emojis",
+                checked = themeConfig.enableEmojiPicker,
+                onCheckedChange = { themePreferences.setEnableEmojiPicker(it) }
+            )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Smart UPI & Wi-Fi QR parser",
+                subtitle = "Extract UPI IDs, names, and Wi-Fi passwords into quick chips",
+                checked = themeConfig.enableSmartQrParser,
+                onCheckedChange = { themePreferences.setEnableSmartQrParser(it) }
+            )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Clipboard & pinned snippets",
+                subtitle = "Save copied text offline with pin support",
+                checked = themeConfig.enableClipboard,
+                onCheckedChange = { themePreferences.setEnableClipboard(it) }
+            )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Text-to-QR generator",
+                subtitle = "Turn selected, typed, or copied text into a QR code",
+                checked = themeConfig.enableReverseQr,
+                onCheckedChange = { themePreferences.setEnableReverseQr(it) }
+            )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Double-space for period",
+                subtitle = "Double-tap Space after a word to insert \". \"",
+                checked = themeConfig.enableDoubleSpacePeriod,
+                onCheckedChange = { themePreferences.setEnableDoubleSpacePeriod(it) }
+            )
+        }
+
+        // Scanner section
+        SettingsSectionCard(title = "Scanner") {
+            SettingSwitchRow(
+                title = "Default Scan Mode: ${if (themeConfig.defaultManualScan) "Manual" else "Auto"}",
+                subtitle = if (themeConfig.defaultManualScan) {
+                    "Aim crosshair and tap Capture to commit"
+                } else {
+                    "Auto-commit center barcode immediately"
+                },
+                checked = themeConfig.defaultManualScan,
+                onCheckedChange = { themePreferences.setDefaultManualScan(it) }
+            )
+            HorizontalDivider(color = colors.chipBorder)
+            ScanSuffixSelectorRow(
+                selectedSuffix = themeConfig.scanSuffix,
+                onSelectSuffix = { themePreferences.setScanSuffix(it) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScanSuffixSelectorRow(
+    selectedSuffix: ScanSuffix,
+    onSelectSuffix: (ScanSuffix) -> Unit
+) {
+    val colors = SBoardTheme.colors
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column {
+            Text(
+                text = "Batch Scan Suffix",
+                color = colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Appended automatically after each scan in Batch mode",
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ScanSuffix.entries.forEach { suffix ->
+                val selected = selectedSuffix == suffix
+                Surface(
+                    onClick = { onSelectSuffix(suffix) },
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) colors.accent else colors.secondaryKey,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) colors.accent else colors.chipBorder
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = suffix.label,
+                            color = if (selected) colors.onAccent else colors.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = SBoardTheme.colors
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            color = colors.accent,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = colors.keySurface,
+            border = BorderStroke(1.dp, colors.chipBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(content = content)
         }
     }
 }

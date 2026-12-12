@@ -82,14 +82,14 @@ fun QwertyKeyboard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         // Row 1: Q-P with superscript 1-0
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(48.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             ROW_1.forEach { (letter, digit) ->
@@ -109,7 +109,7 @@ fun QwertyKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(48.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Spacer(modifier = Modifier.weight(0.5f))
@@ -131,7 +131,7 @@ fun QwertyKeyboard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(48.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             val shiftActive = shiftState != ShiftState.OFF
@@ -183,7 +183,7 @@ fun QwertyKeyboard(
             onEnterClick = onEnterClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(48.dp)
         )
     }
 }

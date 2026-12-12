@@ -86,15 +86,42 @@ enum class AccentColorPreset(
 }
 
 /**
- * Persisted SBoard visual and behavior configuration.
+ * Suffix appended automatically after a scan when Batch/Auto-Suffix mode is enabled.
+ */
+enum class ScanSuffix(val label: String) {
+    NONE("None"),
+    ENTER("Enter"),
+    TAB("Tab"),
+    SPACE("Space"),
+    COMMA("Comma");
+
+    companion object {
+        fun fromName(name: String?): ScanSuffix {
+            return entries.firstOrNull { it.name == name } ?: ENTER
+        }
+    }
+}
+
+/**
+ * Persisted SBoard visual, behavior, and modular feature-flag configuration.
  */
 data class SBoardThemeConfig(
     val baseTheme: KeyboardBaseTheme = KeyboardBaseTheme.GREY,
     val accentColor: AccentColorPreset = AccentColorPreset.ORANGE,
-    val hapticEnabled: Boolean = true,
+    val beepOnScan: Boolean = true,
+    val vibrateOnScan: Boolean = true,
+    val vibrateOnKeypress: Boolean = true,
+    val soundOnKeypress: Boolean = false,
+    val autoCapitalizeSentences: Boolean = true,
     val defaultManualScan: Boolean = false,
     val showHistoryStrip: Boolean = true,
-    val enableWordSuggestions: Boolean = true
+    val enableWordSuggestions: Boolean = true,
+    val enableEmojiPicker: Boolean = true,
+    val enableSmartQrParser: Boolean = true,
+    val enableClipboard: Boolean = true,
+    val enableReverseQr: Boolean = true,
+    val enableDoubleSpacePeriod: Boolean = true,
+    val scanSuffix: ScanSuffix = ScanSuffix.ENTER
 )
 
 /**
@@ -132,8 +159,24 @@ class ThemePreferences private constructor(context: Context) {
         prefs.edit().putString(KEY_ACCENT_COLOR, preset.name).apply()
     }
 
-    fun setHapticEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HAPTIC_ENABLED, enabled).apply()
+    fun setBeepOnScan(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BEEP_ON_SCAN, enabled).apply()
+    }
+
+    fun setVibrateOnScan(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VIBRATE_ON_SCAN, enabled).apply()
+    }
+
+    fun setVibrateOnKeypress(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VIBRATE_ON_KEYPRESS, enabled).apply()
+    }
+
+    fun setSoundOnKeypress(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SOUND_ON_KEYPRESS, enabled).apply()
+    }
+
+    fun setAutoCapitalizeSentences(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CAPITALIZE_SENTENCES, enabled).apply()
     }
 
     fun setDefaultManualScan(enabled: Boolean) {
@@ -148,14 +191,61 @@ class ThemePreferences private constructor(context: Context) {
         prefs.edit().putBoolean(KEY_ENABLE_WORD_SUGGESTIONS, enabled).apply()
     }
 
+    fun setEnableEmojiPicker(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLE_EMOJI_PICKER, enabled).apply()
+    }
+
+    fun setEnableSmartQrParser(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLE_SMART_QR_PARSER, enabled).apply()
+    }
+
+    fun setEnableClipboard(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLE_CLIPBOARD, enabled).apply()
+    }
+
+    fun setEnableReverseQr(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLE_REVERSE_QR, enabled).apply()
+    }
+
+    fun setEnableDoubleSpacePeriod(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLE_DOUBLE_SPACE_PERIOD, enabled).apply()
+    }
+
+    fun setScanSuffix(suffix: ScanSuffix) {
+        prefs.edit().putString(KEY_SCAN_SUFFIX, suffix.name).apply()
+    }
+
+    fun getRecentEmojis(): List<String> {
+        val raw = prefs.getString(KEY_RECENT_EMOJIS, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\u001F").filter { it.isNotEmpty() }
+    }
+
+    fun recordRecentEmoji(emoji: String): List<String> {
+        val updated = (listOf(emoji) + getRecentEmojis().filterNot { it == emoji }).take(24)
+        prefs.edit().putString(KEY_RECENT_EMOJIS, updated.joinToString("\u001F")).apply()
+        return updated
+    }
+
     private fun readConfig(): SBoardThemeConfig {
+        val legacyHaptic = prefs.getBoolean(KEY_HAPTIC_ENABLED, true)
         return SBoardThemeConfig(
             baseTheme = KeyboardBaseTheme.fromName(prefs.getString(KEY_BASE_THEME, null)),
             accentColor = AccentColorPreset.fromName(prefs.getString(KEY_ACCENT_COLOR, null)),
-            hapticEnabled = prefs.getBoolean(KEY_HAPTIC_ENABLED, true),
+            beepOnScan = prefs.getBoolean(KEY_BEEP_ON_SCAN, true),
+            vibrateOnScan = prefs.getBoolean(KEY_VIBRATE_ON_SCAN, true),
+            vibrateOnKeypress = prefs.getBoolean(KEY_VIBRATE_ON_KEYPRESS, legacyHaptic),
+            soundOnKeypress = prefs.getBoolean(KEY_SOUND_ON_KEYPRESS, false),
+            autoCapitalizeSentences = prefs.getBoolean(KEY_AUTO_CAPITALIZE_SENTENCES, true),
             defaultManualScan = prefs.getBoolean(KEY_DEFAULT_MANUAL_SCAN, false),
             showHistoryStrip = prefs.getBoolean(KEY_SHOW_HISTORY_STRIP, true),
-            enableWordSuggestions = prefs.getBoolean(KEY_ENABLE_WORD_SUGGESTIONS, true)
+            enableWordSuggestions = prefs.getBoolean(KEY_ENABLE_WORD_SUGGESTIONS, true),
+            enableEmojiPicker = prefs.getBoolean(KEY_ENABLE_EMOJI_PICKER, true),
+            enableSmartQrParser = prefs.getBoolean(KEY_ENABLE_SMART_QR_PARSER, true),
+            enableClipboard = prefs.getBoolean(KEY_ENABLE_CLIPBOARD, true),
+            enableReverseQr = prefs.getBoolean(KEY_ENABLE_REVERSE_QR, true),
+            enableDoubleSpacePeriod = prefs.getBoolean(KEY_ENABLE_DOUBLE_SPACE_PERIOD, true),
+            scanSuffix = ScanSuffix.fromName(prefs.getString(KEY_SCAN_SUFFIX, null))
         )
     }
 
@@ -164,9 +254,21 @@ class ThemePreferences private constructor(context: Context) {
         private const val KEY_BASE_THEME = "base_theme"
         private const val KEY_ACCENT_COLOR = "accent_color"
         private const val KEY_HAPTIC_ENABLED = "haptic_enabled"
+        private const val KEY_BEEP_ON_SCAN = "beep_on_scan"
+        private const val KEY_VIBRATE_ON_SCAN = "vibrate_on_scan"
+        private const val KEY_VIBRATE_ON_KEYPRESS = "vibrate_on_keypress"
+        private const val KEY_SOUND_ON_KEYPRESS = "sound_on_keypress"
+        private const val KEY_AUTO_CAPITALIZE_SENTENCES = "auto_capitalize_sentences"
         private const val KEY_DEFAULT_MANUAL_SCAN = "default_manual_scan"
         private const val KEY_SHOW_HISTORY_STRIP = "show_history_strip"
         private const val KEY_ENABLE_WORD_SUGGESTIONS = "enable_word_suggestions"
+        private const val KEY_ENABLE_EMOJI_PICKER = "enable_emoji_picker"
+        private const val KEY_ENABLE_SMART_QR_PARSER = "enable_smart_qr_parser"
+        private const val KEY_ENABLE_CLIPBOARD = "enable_clipboard"
+        private const val KEY_ENABLE_REVERSE_QR = "enable_reverse_qr"
+        private const val KEY_ENABLE_DOUBLE_SPACE_PERIOD = "enable_double_space_period"
+        private const val KEY_SCAN_SUFFIX = "scan_suffix"
+        private const val KEY_RECENT_EMOJIS = "recent_emojis"
 
         @Volatile
         private var instance: ThemePreferences? = null
