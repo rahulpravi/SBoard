@@ -276,11 +276,13 @@ fun RepeatableBackspaceKey(
             .clip(shape)
             .background(ScanKeysColors.KeySurface)
             .pointerInput(Unit) {
+                val pointerScope = this
                 coroutineScope {
-                    awaitEachGesture {
+                    val repeatScope = this
+                    pointerScope.awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         currentOnDelete()
-                        val repeatJob = launch {
+                        val repeatJob = repeatScope.launch {
                             delay(380L)
                             while (true) {
                                 currentOnDelete()
