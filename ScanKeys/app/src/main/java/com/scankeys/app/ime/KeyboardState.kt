@@ -8,6 +8,7 @@ import com.scankeys.app.data.ScanHistoryEntity
 enum class KeyboardMode {
     TYPING,
     SYMBOLS,
+    NUMPAD,
     SCANNER,
     HISTORY
 }
@@ -36,9 +37,11 @@ data class KeyboardUiState(
     val mode: KeyboardMode = KeyboardMode.TYPING,
     val shiftState: ShiftState = ShiftState.OFF,
     val symbolPage: SymbolPage = SymbolPage.PRIMARY,
-    val recentScan: ScanHistoryEntity? = null,
     val scanHistory: List<ScanHistoryEntity> = emptyList(),
     val autoEnterEnabled: Boolean = false,
     val flashlightEnabled: Boolean = false,
+    val isManualScanMode: Boolean = false,
+    val pendingManualCode: String? = null,
+    val pendingManualFormat: String = "BARCODE",
     val hasCameraPermission: Boolean = false
 )

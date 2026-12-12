@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -63,7 +64,7 @@ import java.util.concurrent.Executors
 
 /**
  * Inline CameraX + ML Kit barcode/QR scanner that replaces the key grid area
- * without leaving the current app.
+ * without leaving the current app. Supports Auto Mode and Manual Capture Mode.
  */
 @Composable
 fun InlineScannerPanel(
@@ -71,11 +72,16 @@ fun InlineScannerPanel(
     hasCameraPermission: Boolean,
     autoEnterEnabled: Boolean,
     flashlightEnabled: Boolean,
+    isManualScanMode: Boolean,
+    pendingManualCode: String?,
     onClose: () -> Unit,
     onToggleAutoEnter: () -> Unit,
     onToggleFlashlight: () -> Unit,
+    onToggleManualScanMode: () -> Unit,
+    onManualCapture: () -> Unit,
     onRequestPermission: () -> Unit,
-    onBarcodeDetected: (rawValue: String, formatLabel: String) -> Unit,
+    onAutoBarcodeDetected: (rawValue: String, formatLabel: String) -> Unit,
+    onManualTargetChanged: (rawValue: String?, formatLabel: String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (!hasCameraPermission) {
@@ -88,7 +94,8 @@ fun InlineScannerPanel(
     }
 
     val context = LocalContext.current
-    val currentOnBarcodeDetected by rememberUpdatedState(onBarcodeDetected)
+    val currentOnAutoDetected by rememberUpdatedState(onAutoBarcodeDetected)
+    val currentOnManualTargetChanged by rememberUpdatedState(onManualTargetChanged)
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val previewView = remember {
         PreviewView(context).apply {
@@ -97,7 +104,26 @@ fun InlineScannerPanel(
         }
     }
 
+    val analyzer = remember {
+        BarcodeAnalyzer(
+            onAutoBarcodeDetected = { rawValue, formatLabel ->
+                ContextCompat.getMainExecutor(context).execute {
+                    currentOnAutoDetected(rawValue, formatLabel)
+                }
+            },
+            onManualTargetChanged = { rawValue, formatLabel ->
+                ContextCompat.getMainExecutor(context).execute {
+                    currentOnManualTargetChanged(rawValue, formatLabel)
+                }
+            }
+        )
+    }
+
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
+
+    LaunchedEffect(analyzer, isManualScanMode) {
+        analyzer.setManualMode(isManualScanMode)
+    }
 
     LaunchedEffect(boundCamera, flashlightEnabled) {
         val camera = boundCamera ?: return@LaunchedEffect
@@ -108,11 +134,6 @@ fun InlineScannerPanel(
 
     DisposableEffect(lifecycleOwner) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-        val analyzer = BarcodeAnalyzer { rawValue, formatLabel ->
-            ContextCompat.getMainExecutor(context).execute {
-                currentOnBarcodeDetected(rawValue, formatLabel)
-            }
-        }
 
         val listener = Runnable {
             val cameraProvider = cameraProviderFuture.get()
@@ -167,7 +188,7 @@ fun InlineScannerPanel(
             .background(ScanKeysColors.Background)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        // Scanner controls top bar: Orange Close pill, Auto-Enter toggle, Flashlight toggle
+        // Scanner controls top bar: Close, Auto/Manual toggle, Auto-Enter toggle, Flashlight
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -182,14 +203,14 @@ fun InlineScannerPanel(
                 modifier = Modifier.height(30.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close scanner",
                         tint = ScanKeysColors.TextPrimary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
@@ -201,7 +222,38 @@ fun InlineScannerPanel(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Compact Auto / Manual mode pill toggle
+                Surface(
+                    onClick = onToggleManualScanMode,
+                    shape = RoundedCornerShape(50),
+                    color = if (isManualScanMode) ScanKeysColors.KeyPressed else ScanKeysColors.KeySurface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isManualScanMode) ScanKeysColors.AccentOrange else ScanKeysColors.ChipBorder
+                    ),
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isManualScanMode) "Manual" else "Auto",
+                            color = if (isManualScanMode) {
+                                ScanKeysColors.TextPrimary
+                            } else {
+                                ScanKeysColors.TextSecondary
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
                 // Auto-Enter (Batch Mode) toggle
                 Surface(
                     onClick = onToggleAutoEnter,
@@ -214,23 +266,25 @@ fun InlineScannerPanel(
                     modifier = Modifier.height(30.dp)
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (autoEnterEnabled) "Auto-Enter: ON" else "Auto-Enter",
-                            color = if (autoEnterEnabled) ScanKeysColors.TextPrimary else ScanKeysColors.TextSecondary,
-                            fontSize = 12.sp,
+                            color = if (autoEnterEnabled) {
+                                ScanKeysColors.TextPrimary
+                            } else {
+                                ScanKeysColors.TextSecondary
+                            },
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
                 IconButton(
                     onClick = onToggleFlashlight,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = if (flashlightEnabled) {
@@ -244,7 +298,7 @@ fun InlineScannerPanel(
                         } else {
                             ScanKeysColors.TextSecondary
                         },
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -252,7 +306,7 @@ fun InlineScannerPanel(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // CameraX PreviewView with viewfinder frame overlay
+        // CameraX PreviewView with center crosshair reticle & optional Manual Capture bar
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -264,22 +318,103 @@ fun InlineScannerPanel(
             )
 
             ScannerFrameOverlay(
+                isTargetLocked = isManualScanMode && !pendingManualCode.isNullOrBlank(),
                 modifier = Modifier.fillMaxSize()
             )
+
+            if (isManualScanMode) {
+                ManualCaptureBar(
+                    pendingCode = pendingManualCode,
+                    onCaptureClick = onManualCapture,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ScannerFrameOverlay(modifier: Modifier = Modifier) {
+private fun ManualCaptureBar(
+    pendingCode: String?,
+    onCaptureClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hasTarget = !pendingCode.isNullOrBlank()
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = ScanKeysColors.Background.copy(alpha = 0.90f),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (hasTarget) ScanKeysColors.AccentOrange else ScanKeysColors.ChipBorder
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .height(36.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = pendingCode ?: "Aim at a code...",
+                    color = if (hasTarget) ScanKeysColors.TextPrimary else ScanKeysColors.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = if (hasTarget) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Surface(
+            onClick = onCaptureClick,
+            enabled = hasTarget,
+            shape = RoundedCornerShape(50),
+            color = if (hasTarget) ScanKeysColors.AccentOrange else ScanKeysColors.KeySurface,
+            modifier = Modifier.height(36.dp)
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Capture",
+                    color = if (hasTarget) ScanKeysColors.TextPrimary else ScanKeysColors.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScannerFrameOverlay(
+    isTargetLocked: Boolean,
+    modifier: Modifier = Modifier
+) {
     Canvas(modifier = modifier) {
         val frameWidth = size.width * 0.64f
-        val frameHeight = size.height * 0.66f
+        val frameHeight = size.height * 0.56f
         val left = (size.width - frameWidth) / 2f
         val top = (size.height - frameHeight) / 2f
         val right = left + frameWidth
         val bottom = top + frameHeight
-        val cornerLength = 22.dp.toPx()
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        val cornerLength = 20.dp.toPx()
         val strokeWidth = 3.dp.toPx()
 
         // Subtle outer border
@@ -308,6 +443,46 @@ private fun ScannerFrameOverlay(modifier: Modifier = Modifier) {
         // Bottom-right corner
         drawLine(accent, Offset(right - cornerLength, bottom), Offset(right, bottom), strokeWidth, StrokeCap.Round)
         drawLine(accent, Offset(right, bottom - cornerLength), Offset(right, bottom), strokeWidth, StrokeCap.Round)
+
+        // Center targeting crosshair reticle
+        val reticleColor = if (isTargetLocked) accent else Color.White.copy(alpha = 0.85f)
+        val reticleArm = 10.dp.toPx()
+        val reticleGap = 4.dp.toPx()
+        val reticleStroke = 2.dp.toPx()
+
+        drawLine(
+            reticleColor,
+            Offset(centerX - reticleArm - reticleGap, centerY),
+            Offset(centerX - reticleGap, centerY),
+            reticleStroke,
+            StrokeCap.Round
+        )
+        drawLine(
+            reticleColor,
+            Offset(centerX + reticleGap, centerY),
+            Offset(centerX + reticleArm + reticleGap, centerY),
+            reticleStroke,
+            StrokeCap.Round
+        )
+        drawLine(
+            reticleColor,
+            Offset(centerX, centerY - reticleArm - reticleGap),
+            Offset(centerX, centerY - reticleGap),
+            reticleStroke,
+            StrokeCap.Round
+        )
+        drawLine(
+            reticleColor,
+            Offset(centerX, centerY + reticleGap),
+            Offset(centerX, centerY + reticleArm + reticleGap),
+            reticleStroke,
+            StrokeCap.Round
+        )
+        drawCircle(
+            color = reticleColor,
+            radius = 2.dp.toPx(),
+            center = Offset(centerX, centerY)
+        )
     }
 }
 

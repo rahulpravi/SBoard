@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.KeyboardCapslock
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,7 +72,6 @@ fun QwertyKeyboard(
     onBackspaceClick: () -> Unit,
     onSymbolsClick: () -> Unit,
     onGlobeClick: () -> Unit,
-    onQuickQrClick: () -> Unit,
     onSpaceClick: () -> Unit,
     onCursorDrag: (Int) -> Unit,
     onEnterClick: () -> Unit,
@@ -172,12 +170,12 @@ fun QwertyKeyboard(
             )
         }
 
-        // Row 4: ?123, Globe, Quick QR (orange icon), Comma, Spacebar, Period, Enter (orange bg)
+        // Row 4: ?123, Globe, Comma, Spacebar, Period, Enter (orange bg)
         BottomControlRow(
             modeLabel = "?123",
             onModeClick = onSymbolsClick,
             onGlobeClick = onGlobeClick,
-            onQuickQrClick = onQuickQrClick,
+            onNumpadClick = null,
             onCommaClick = { onCharacterClick(",") },
             onSpaceClick = onSpaceClick,
             onCursorDrag = onCursorDrag,
@@ -313,7 +311,7 @@ fun BottomControlRow(
     modeLabel: String,
     onModeClick: () -> Unit,
     onGlobeClick: () -> Unit,
-    onQuickQrClick: () -> Unit,
+    onNumpadClick: (() -> Unit)?,
     onCommaClick: () -> Unit,
     onSpaceClick: () -> Unit,
     onCursorDrag: (Int) -> Unit,
@@ -325,6 +323,7 @@ fun BottomControlRow(
     val stepThresholdPx = remember(density) { with(density) { 18.dp.toPx() } }
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
     val currentOnCursorDrag by rememberUpdatedState(onCursorDrag)
+    val hasNumpadToggle = onNumpadClick != null
 
     Row(
         modifier = modifier,
@@ -336,7 +335,7 @@ fun BottomControlRow(
             shape = RoundedCornerShape(8.dp),
             color = ScanKeysColors.KeySurface,
             modifier = Modifier
-                .weight(1.3f)
+                .weight(if (hasNumpadToggle) 1.3f else 1.4f)
                 .fillMaxHeight()
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -357,21 +356,30 @@ fun BottomControlRow(
             iconTint = ScanKeysColors.TextPrimary,
             onClick = onGlobeClick,
             modifier = Modifier
-                .weight(1f)
+                .weight(if (hasNumpadToggle) 1f else 1.05f)
                 .fillMaxHeight()
         )
 
-        // Quick QR icon (Coral-Orange icon on dark keycap)
-        IconKey(
-            icon = Icons.Rounded.QrCode2,
-            contentDescription = "Quick QR scan",
-            containerColor = ScanKeysColors.KeySurface,
-            iconTint = ScanKeysColors.AccentOrange,
-            onClick = onQuickQrClick,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
+        // Optional 1234 Numpad toggle shown on Symbols keyboard
+        if (onNumpadClick != null) {
+            Surface(
+                onClick = onNumpadClick,
+                shape = RoundedCornerShape(8.dp),
+                color = ScanKeysColors.KeySurface,
+                modifier = Modifier
+                    .weight(1.1f)
+                    .fillMaxHeight()
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "1234",
+                        color = ScanKeysColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
 
         // Comma
         Surface(
@@ -379,7 +387,7 @@ fun BottomControlRow(
             shape = RoundedCornerShape(8.dp),
             color = ScanKeysColors.KeySurface,
             modifier = Modifier
-                .weight(0.9f)
+                .weight(if (hasNumpadToggle) 0.85f else 0.9f)
                 .fillMaxHeight()
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -391,13 +399,13 @@ fun BottomControlRow(
             }
         }
 
-        // Spacebar labeled "SBoard" with horizontal cursor-drag support
+        // Spacebar labeled "SBoard" expanded to fill available width with cursor-drag support
         Surface(
             onClick = onSpaceClick,
             shape = RoundedCornerShape(8.dp),
             color = ScanKeysColors.KeySurface,
             modifier = Modifier
-                .weight(3.5f)
+                .weight(if (hasNumpadToggle) 3.6f else 4.5f)
                 .fillMaxHeight()
                 .pointerInput(stepThresholdPx) {
                     detectHorizontalDragGestures(
@@ -432,7 +440,7 @@ fun BottomControlRow(
             shape = RoundedCornerShape(8.dp),
             color = ScanKeysColors.KeySurface,
             modifier = Modifier
-                .weight(0.9f)
+                .weight(if (hasNumpadToggle) 0.85f else 0.9f)
                 .fillMaxHeight()
         ) {
             Box(contentAlignment = Alignment.Center) {

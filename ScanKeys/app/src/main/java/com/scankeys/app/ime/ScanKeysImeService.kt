@@ -34,6 +34,7 @@ import com.scankeys.app.data.ScanHistoryDao
 import com.scankeys.app.data.ScanHistoryDatabase
 import com.scankeys.app.data.ScanHistoryEntity
 import com.scankeys.app.ui.components.HistorySheet
+import com.scankeys.app.ui.components.NumpadKeyboard
 import com.scankeys.app.ui.components.QwertyKeyboard
 import com.scankeys.app.ui.components.SymbolsKeyboard
 import com.scankeys.app.ui.components.TopUtilityBar
@@ -129,7 +130,8 @@ class ScanKeysImeService :
         _uiState.update {
             it.copy(
                 mode = if (it.mode == KeyboardMode.SCANNER) KeyboardMode.TYPING else it.mode,
-                flashlightEnabled = false
+                flashlightEnabled = false,
+                pendingManualCode = null
             )
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -147,11 +149,6 @@ class ScanKeysImeService :
         serviceScope.launch {
             scanHistoryDao.observeRecentScans().collect { history ->
                 _uiState.update { it.copy(scanHistory = history) }
-            }
-        }
-        serviceScope.launch {
-            scanHistoryDao.observeMostRecentScan().collect { recent ->
-                _uiState.update { it.copy(recentScan = recent) }
             }
         }
     }
@@ -174,9 +171,20 @@ class ScanKeysImeService :
             }
             state.copy(
                 mode = nextMode,
-                flashlightEnabled = if (nextMode != KeyboardMode.SCANNER) false else state.flashlightEnabled
+                flashlightEnabled = if (nextMode != KeyboardMode.SCANNER) false else state.flashlightEnabled,
+                pendingManualCode = null
             )
         }
+    }
+
+    private fun toggleManualScanMode() {
+        _uiState.update { state ->
+            state.copy(
+                isManualScanMode = !state.isManualScanMode,
+                pendingManualCode = null
+            )
+        }
+        actionHandler.triggerHaptic(isScanSuccess = false)
     }
 
     private fun toggleHistoryMode() {
@@ -203,6 +211,17 @@ class ScanKeysImeService :
                 flashlightEnabled = false
             )
         }
+        actionHandler.triggerHaptic(isScanSuccess = false)
+    }
+
+    private fun openNumpadMode() {
+        _uiState.update {
+            it.copy(
+                mode = KeyboardMode.NUMPAD,
+                flashlightEnabled = false
+            )
+        }
+        actionHandler.triggerHaptic(isScanSuccess = false)
     }
 
     private fun onShiftTapped() {
@@ -231,7 +250,26 @@ class ScanKeysImeService :
         }
     }
 
-    private fun onBarcodeDetected(rawValue: String, formatLabel: String) {
+    private fun onAutoBarcodeDetected(rawValue: String, formatLabel: String) {
+        commitScannedCode(rawValue, formatLabel)
+    }
+
+    private fun onManualTargetChanged(rawValue: String?, formatLabel: String?) {
+        _uiState.update {
+            it.copy(
+                pendingManualCode = rawValue,
+                pendingManualFormat = formatLabel ?: "BARCODE"
+            )
+        }
+    }
+
+    private fun onManualCapture() {
+        val state = _uiState.value
+        val code = state.pendingManualCode?.takeIf { it.isNotBlank() } ?: return
+        commitScannedCode(code, state.pendingManualFormat)
+    }
+
+    private fun commitScannedCode(rawValue: String, formatLabel: String) {
         if (rawValue.isBlank()) return
         val state = _uiState.value
 
@@ -240,11 +278,13 @@ class ScanKeysImeService :
 
         if (state.autoEnterEnabled) {
             actionHandler.performEnter(haptic = false)
+            _uiState.update { it.copy(pendingManualCode = null) }
         } else {
             _uiState.update {
                 it.copy(
                     mode = KeyboardMode.TYPING,
-                    flashlightEnabled = false
+                    flashlightEnabled = false,
+                    pendingManualCode = null
                 )
             }
         }
@@ -270,7 +310,7 @@ class ScanKeysImeService :
             TopUtilityBar(
                 isScannerActive = state.mode == KeyboardMode.SCANNER,
                 isHistoryActive = state.mode == KeyboardMode.HISTORY,
-                recentScanText = state.recentScan?.content,
+                recentScans = state.scanHistory.take(10),
                 onScanClick = ::toggleScannerMode,
                 onRecentChipClick = { text ->
                     actionHandler.commitText(text)
@@ -298,7 +338,6 @@ class ScanKeysImeService :
                             onBackspaceClick = { actionHandler.deleteBackward() },
                             onSymbolsClick = ::toggleSymbolsMode,
                             onGlobeClick = { actionHandler.switchToNextIme() },
-                            onQuickQrClick = ::toggleScannerMode,
                             onSpaceClick = { actionHandler.commitText(" ") },
                             onCursorDrag = { steps -> actionHandler.moveCursor(steps) },
                             onEnterClick = { actionHandler.performEnter() }
@@ -318,13 +357,36 @@ class ScanKeysImeService :
                                     }
                                     current.copy(symbolPage = nextPage)
                                 }
+                                actionHandler.triggerHaptic(isScanSuccess = false)
                             },
                             onBackspaceClick = { actionHandler.deleteBackward() },
                             onAbcClick = ::toggleSymbolsMode,
                             onGlobeClick = { actionHandler.switchToNextIme() },
-                            onQuickQrClick = ::toggleScannerMode,
+                            onNumpadClick = ::openNumpadMode,
                             onSpaceClick = { actionHandler.commitText(" ") },
                             onCursorDrag = { steps -> actionHandler.moveCursor(steps) },
+                            onEnterClick = { actionHandler.performEnter() }
+                        )
+                    }
+
+                    KeyboardMode.NUMPAD -> {
+                        NumpadKeyboard(
+                            onKeyClick = { key -> actionHandler.commitText(key) },
+                            onAbcClick = {
+                                _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
+                                actionHandler.triggerHaptic(isScanSuccess = false)
+                            },
+                            onSymbolsClick = {
+                                _uiState.update {
+                                    it.copy(
+                                        mode = KeyboardMode.SYMBOLS,
+                                        symbolPage = SymbolPage.PRIMARY
+                                    )
+                                }
+                                actionHandler.triggerHaptic(isScanSuccess = false)
+                            },
+                            onBackspaceClick = { actionHandler.deleteBackward() },
+                            onSpaceClick = { actionHandler.commitText(" ") },
                             onEnterClick = { actionHandler.performEnter() }
                         )
                     }
@@ -335,22 +397,30 @@ class ScanKeysImeService :
                             hasCameraPermission = state.hasCameraPermission,
                             autoEnterEnabled = state.autoEnterEnabled,
                             flashlightEnabled = state.flashlightEnabled,
+                            isManualScanMode = state.isManualScanMode,
+                            pendingManualCode = state.pendingManualCode,
                             onClose = {
                                 _uiState.update {
                                     it.copy(
                                         mode = KeyboardMode.TYPING,
-                                        flashlightEnabled = false
+                                        flashlightEnabled = false,
+                                        pendingManualCode = null
                                     )
                                 }
                             },
                             onToggleAutoEnter = {
                                 _uiState.update { it.copy(autoEnterEnabled = !it.autoEnterEnabled) }
+                                actionHandler.triggerHaptic(isScanSuccess = false)
                             },
                             onToggleFlashlight = {
                                 _uiState.update { it.copy(flashlightEnabled = !it.flashlightEnabled) }
+                                actionHandler.triggerHaptic(isScanSuccess = false)
                             },
+                            onToggleManualScanMode = ::toggleManualScanMode,
+                            onManualCapture = ::onManualCapture,
                             onRequestPermission = { actionHandler.openSettings() },
-                            onBarcodeDetected = ::onBarcodeDetected
+                            onAutoBarcodeDetected = ::onAutoBarcodeDetected,
+                            onManualTargetChanged = ::onManualTargetChanged
                         )
                     }
 
