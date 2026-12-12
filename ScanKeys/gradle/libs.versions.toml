@@ -1,7 +1,7 @@
 [versions]
-agp = "8.7.3"
+agp = "8.7.2"
 kotlin = "2.0.21"
-ksp = "2.0.21-1.0.28"
+ksp = "2.0.21-1.0.27"
 coreKtx = "1.15.0"
 lifecycle = "2.8.7"
 savedstate = "1.2.1"
@@ -40,6 +40,6 @@ androidx-room-compiler = { group = "androidx.room", name = "room-compiler", vers
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin", version.ref = "kotlin" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
