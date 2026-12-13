@@ -301,7 +301,7 @@ private fun SetupTab(modifier: Modifier = Modifier) {
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFFF5722),
+                color = Color(0xFFFF6B2C),
                 modifier = Modifier.size(48.dp)
             ) {
                 Image(
