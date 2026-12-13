@@ -45,19 +45,23 @@ object RecentScreenshotHelper {
     private const val SHARED_DIR_NAME = "shared_screenshots"
     private const val SHARED_FILE_NAME = "latest_screenshot.png"
 
-    fun requiredMediaPermission(): String {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_IMAGES
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
+    fun requiredMediaPermissions(): Array<String> {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES
+            )
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
     }
 
     fun hasMediaPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            requiredMediaPermission()
-        ) == PackageManager.PERMISSION_GRANTED
+        return requiredMediaPermissions().any { permission ->
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        }
     }
 
     fun acceptsImages(editorInfo: EditorInfo?): Boolean {

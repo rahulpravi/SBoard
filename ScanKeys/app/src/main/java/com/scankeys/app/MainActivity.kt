@@ -573,8 +573,9 @@ private fun SettingsTab(
     }
 
     val screenshotPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results.values.any { it } || RecentScreenshotHelper.hasMediaPermission(context)
         hasScreenshotPermission = granted
         themePreferences.setEnableRecentScreenshot(granted)
     }
@@ -799,7 +800,7 @@ private fun SettingsTab(
                         themePreferences.setEnableRecentScreenshot(true)
                     } else {
                         screenshotPermissionLauncher.launch(
-                            RecentScreenshotHelper.requiredMediaPermission()
+                            RecentScreenshotHelper.requiredMediaPermissions()
                         )
                     }
                 }

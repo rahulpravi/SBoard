@@ -161,86 +161,74 @@ class ThemePreferences private constructor(context: Context) {
     private val _config = MutableStateFlow(readConfig())
     val config: StateFlow<SBoardThemeConfig> = _config.asStateFlow()
 
-    // Retain a strong reference because SharedPreferences holds listeners weakly
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+    // Retain a strong reference because SharedPreferences holds listeners in a WeakHashMap
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         _config.value = readConfig()
     }
 
     init {
-        prefs.registerOnSharedPreferenceChangeListener(listener)
+        prefs.registerOnSharedPreferenceChangeListener(prefListener)
     }
 
     fun refresh() {
         _config.value = readConfig()
     }
 
-    fun setBaseTheme(theme: KeyboardBaseTheme) {
-        prefs.edit().putString(KEY_BASE_THEME, theme.name).apply()
+    private inline fun editAndSync(block: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(block).apply()
+        _config.value = readConfig()
     }
 
-    fun setAccentColor(preset: AccentColorPreset) {
-        prefs.edit().putString(KEY_ACCENT_COLOR, preset.name).apply()
-    }
+    fun setBaseTheme(theme: KeyboardBaseTheme) =
+        editAndSync { putString(KEY_BASE_THEME, theme.name) }
 
-    fun setBeepOnScan(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BEEP_ON_SCAN, enabled).apply()
-    }
+    fun setAccentColor(preset: AccentColorPreset) =
+        editAndSync { putString(KEY_ACCENT_COLOR, preset.name) }
 
-    fun setVibrateOnScan(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_VIBRATE_ON_SCAN, enabled).apply()
-    }
+    fun setBeepOnScan(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_BEEP_ON_SCAN, enabled) }
 
-    fun setVibrateOnKeypress(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_VIBRATE_ON_KEYPRESS, enabled).apply()
-    }
+    fun setVibrateOnScan(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_VIBRATE_ON_SCAN, enabled) }
 
-    fun setSoundOnKeypress(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_SOUND_ON_KEYPRESS, enabled).apply()
-    }
+    fun setVibrateOnKeypress(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_VIBRATE_ON_KEYPRESS, enabled) }
 
-    fun setAutoCapitalizeSentences(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_CAPITALIZE_SENTENCES, enabled).apply()
-    }
+    fun setSoundOnKeypress(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_SOUND_ON_KEYPRESS, enabled) }
 
-    fun setDefaultManualScan(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_DEFAULT_MANUAL_SCAN, enabled).apply()
-    }
+    fun setAutoCapitalizeSentences(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_AUTO_CAPITALIZE_SENTENCES, enabled) }
 
-    fun setShowHistoryStrip(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_SHOW_HISTORY_STRIP, enabled).apply()
-    }
+    fun setDefaultManualScan(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_DEFAULT_MANUAL_SCAN, enabled) }
 
-    fun setEnableWordSuggestions(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_WORD_SUGGESTIONS, enabled).apply()
-    }
+    fun setShowHistoryStrip(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_SHOW_HISTORY_STRIP, enabled) }
 
-    fun setEnableKeyPreviewPopup(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_KEY_PREVIEW_POPUP, enabled).apply()
-    }
+    fun setEnableWordSuggestions(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_WORD_SUGGESTIONS, enabled) }
 
-    fun setEnableEmojiPicker(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_EMOJI_PICKER, enabled).apply()
-    }
+    fun setEnableKeyPreviewPopup(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_KEY_PREVIEW_POPUP, enabled) }
 
-    fun setEnableSmartQrParser(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_SMART_QR_PARSER, enabled).apply()
-    }
+    fun setEnableEmojiPicker(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_EMOJI_PICKER, enabled) }
 
-    fun setEnableClipboard(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_CLIPBOARD, enabled).apply()
-    }
+    fun setEnableSmartQrParser(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_SMART_QR_PARSER, enabled) }
 
-    fun setEnableReverseQr(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_REVERSE_QR, enabled).apply()
-    }
+    fun setEnableClipboard(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_CLIPBOARD, enabled) }
 
-    fun setEnableDoubleSpacePeriod(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_DOUBLE_SPACE_PERIOD, enabled).apply()
-    }
+    fun setEnableReverseQr(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_REVERSE_QR, enabled) }
 
-    fun setEnableRecentScreenshot(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_RECENT_SCREENSHOT, enabled).apply()
-    }
+    fun setEnableDoubleSpacePeriod(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_DOUBLE_SPACE_PERIOD, enabled) }
+
+    fun setEnableRecentScreenshot(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_RECENT_SCREENSHOT, enabled) }
 
     fun getLastHandledScreenshotId(): Long {
         return prefs.getLong(KEY_LAST_HANDLED_SCREENSHOT_ID, -1L)
@@ -250,33 +238,29 @@ class ThemePreferences private constructor(context: Context) {
         prefs.edit().putLong(KEY_LAST_HANDLED_SCREENSHOT_ID, screenshotId).apply()
     }
 
-    fun setScanSuffix(suffix: ScanSuffix) {
-        prefs.edit().putString(KEY_SCAN_SUFFIX, suffix.name).apply()
-    }
+    fun setScanSuffix(suffix: ScanSuffix) =
+        editAndSync { putString(KEY_SCAN_SUFFIX, suffix.name) }
 
-    fun setEnableAiAssistant(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLE_AI_ASSISTANT, enabled).apply()
-    }
+    fun setEnableAiAssistant(enabled: Boolean) =
+        editAndSync { putBoolean(KEY_ENABLE_AI_ASSISTANT, enabled) }
 
     fun setAiProvider(provider: AiProvider) {
         val currentModel = prefs.getString(KEY_AI_MODEL, null).orEmpty()
         val isEmptyOrProviderDefault = currentModel.isBlank() ||
             AiProvider.entries.any { it.defaultModel == currentModel }
-        prefs.edit().apply {
+        editAndSync {
             putString(KEY_AI_PROVIDER, provider.name)
             if (isEmptyOrProviderDefault) {
                 putString(KEY_AI_MODEL, provider.defaultModel)
             }
-        }.apply()
+        }
     }
 
-    fun setAiApiKey(apiKey: String) {
-        prefs.edit().putString(KEY_AI_API_KEY, apiKey.trim()).apply()
-    }
+    fun setAiApiKey(apiKey: String) =
+        editAndSync { putString(KEY_AI_API_KEY, apiKey.trim()) }
 
-    fun setAiModel(model: String) {
-        prefs.edit().putString(KEY_AI_MODEL, model.trim()).apply()
-    }
+    fun setAiModel(model: String) =
+        editAndSync { putString(KEY_AI_MODEL, model.trim()) }
 
     fun getRecentEmojis(): List<String> {
         val raw = prefs.getString(KEY_RECENT_EMOJIS, null)
@@ -362,7 +346,7 @@ class ThemePreferences private constructor(context: Context) {
 
         fun getInstance(context: Context): ThemePreferences {
             return instance ?: synchronized(this) {
-                instance ?: ThemePreferences(context).also { instance = it }
+                instance ?: ThemePreferences(context.applicationContext).also { instance = it }
             }
         }
     }
