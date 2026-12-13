@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,8 +77,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -91,6 +94,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.scankeys.app.data.AiConfig
 import com.scankeys.app.data.AiRewriteClient
+import com.scankeys.app.data.RecentScreenshotHelper
 import com.scankeys.app.ui.theme.AccentColorPreset
 import com.scankeys.app.ui.theme.AiProvider
 import com.scankeys.app.ui.theme.KeyboardBaseTheme
@@ -297,14 +301,16 @@ private fun SetupTab(modifier: Modifier = Modifier) {
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = colors.accent,
+                color = Color(0xFFFF5722),
                 modifier = Modifier.size(48.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.QrCodeScanner,
-                    contentDescription = null,
-                    tint = colors.onAccent,
-                    modifier = Modifier.padding(11.dp)
+                Image(
+                    painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                    contentDescription = "SBoard logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -560,6 +566,28 @@ private fun SettingsTab(
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasScreenshotPermission by remember {
+        mutableStateOf(RecentScreenshotHelper.hasMediaPermission(context))
+    }
+
+    val screenshotPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasScreenshotPermission = granted
+        themePreferences.setEnableRecentScreenshot(granted)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasScreenshotPermission = RecentScreenshotHelper.hasMediaPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = modifier
@@ -747,6 +775,28 @@ private fun SettingsTab(
                 checked = themeConfig.enableDoubleSpacePeriod,
                 onCheckedChange = { themePreferences.setEnableDoubleSpacePeriod(it) }
             )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Recent screenshot chip",
+                subtitle = if (themeConfig.enableRecentScreenshot && !hasScreenshotPermission) {
+                    "Allow Photos/Media access to detect recent screenshots"
+                } else {
+                    "Show 1-tap paste pill in Row 2 when a recent screenshot is taken"
+                },
+                checked = themeConfig.enableRecentScreenshot,
+                onCheckedChange = { enabled ->
+                    if (!enabled) {
+                        themePreferences.setEnableRecentScreenshot(false)
+                    } else if (RecentScreenshotHelper.hasMediaPermission(context)) {
+                        hasScreenshotPermission = true
+                        themePreferences.setEnableRecentScreenshot(true)
+                    } else {
+                        screenshotPermissionLauncher.launch(
+                            RecentScreenshotHelper.requiredMediaPermission()
+                        )
+                    }
+                }
+            )
         }
 
         // Scanner section
@@ -848,7 +898,7 @@ private fun AiAssistantSettingsSection(
                                 modifier = Modifier.padding(horizontal = 8.dp)
                             ) {
                                 Text(
-                                    text = provider.label,
+                                    text = provider.displayName,
                                     color = if (selected) colors.onAccent else colors.textSecondary,
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,

@@ -1,7 +1,9 @@
 package com.scankeys.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
@@ -39,11 +43,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scankeys.app.data.RecentScreenshot
 import com.scankeys.app.data.ScanHistoryEntity
 import com.scankeys.app.ime.SmartQrChip
 import com.scankeys.app.ui.theme.SBoardTheme
@@ -72,12 +79,14 @@ fun TopUtilityBar(
     enableClipboard: Boolean,
     enableReverseQr: Boolean,
     enableAiAssistant: Boolean,
+    enableRecentScreenshot: Boolean,
     isManualScanMode: Boolean,
     autoEnterEnabled: Boolean,
     scanSuffix: ScanSuffix,
     flashlightEnabled: Boolean,
     currentSuggestions: List<String>,
     smartQrChips: List<SmartQrChip>,
+    recentScreenshot: RecentScreenshot?,
     recentScans: List<ScanHistoryEntity>,
     onScanClick: () -> Unit,
     onToggleHistoryStrip: () -> Unit,
@@ -89,6 +98,8 @@ fun TopUtilityBar(
     onReverseQrClick: () -> Unit,
     onAiClick: () -> Unit,
     onSuggestionClick: (String) -> Unit,
+    onScreenshotClick: (RecentScreenshot) -> Unit,
+    onDismissScreenshot: (RecentScreenshot) -> Unit,
     onSmartQrChipClick: (SmartQrChip) -> Unit,
     onDismissSmartQr: () -> Unit,
     onRecentChipClick: (String) -> Unit,
@@ -98,7 +109,9 @@ fun TopUtilityBar(
 ) {
     val colors = SBoardTheme.colors
     val hasSmartQrChips = enableSmartQrParser && smartQrChips.isNotEmpty()
-    val showRow2 = !isScannerActive && (enableWordSuggestions || showHistoryStrip || hasSmartQrChips)
+    val activeScreenshot = if (enableRecentScreenshot) recentScreenshot else null
+    val showRow2 = !isScannerActive &&
+        (enableWordSuggestions || showHistoryStrip || hasSmartQrChips || activeScreenshot != null)
 
     Column(
         modifier = modifier
@@ -295,6 +308,21 @@ fun TopUtilityBar(
                         }
                     }
 
+                    activeScreenshot != null -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RecentScreenshotPillChip(
+                                screenshot = activeScreenshot,
+                                onClick = { onScreenshotClick(activeScreenshot) },
+                                onDismiss = { onDismissScreenshot(activeScreenshot) }
+                            )
+                        }
+                    }
+
                     hasSmartQrChips -> {
                         LazyRow(
                             modifier = Modifier.fillMaxSize(),
@@ -449,6 +477,85 @@ private fun StripPillChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun RecentScreenshotPillChip(
+    screenshot: RecentScreenshot,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = SBoardTheme.colors
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = colors.keySurface,
+        border = BorderStroke(1.dp, colors.accent),
+        modifier = Modifier.fillMaxHeight()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxHeight()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clickable(onClick = onClick)
+                    .padding(start = 4.dp, end = 4.dp)
+            ) {
+                if (screenshot.thumbnail != null) {
+                    Image(
+                        bitmap = screenshot.thumbnail,
+                        contentDescription = "Screenshot thumbnail",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(colors.secondaryKey)
+                    )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(colors.secondaryKey)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = "Screenshot thumbnail",
+                            tint = colors.accent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Screenshot",
+                    color = colors.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clickable(onClick = onDismiss)
+                    .padding(start = 3.dp, end = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss screenshot",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
         }
     }
 }

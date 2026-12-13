@@ -46,6 +46,8 @@ import com.scankeys.app.data.AiRewriteClient
 import com.scankeys.app.data.AiTone
 import com.scankeys.app.data.ClipboardDao
 import com.scankeys.app.data.LearnedWordDao
+import com.scankeys.app.data.RecentScreenshot
+import com.scankeys.app.data.RecentScreenshotHelper
 import com.scankeys.app.data.ScanHistoryDao
 import com.scankeys.app.data.ScanHistoryDatabase
 import com.scankeys.app.data.ScanHistoryEntity
@@ -114,6 +116,7 @@ class ScanKeysImeService :
     private var suppressNextSelectionSuggestions: Boolean = false
 
     private var aiRewriteJob: Job? = null
+    private var screenshotCheckJob: Job? = null
 
     private val _uiState = MutableStateFlow(KeyboardUiState())
     val uiState: StateFlow<KeyboardUiState> = _uiState.asStateFlow()
@@ -188,6 +191,7 @@ class ScanKeysImeService :
         refreshCameraPermission()
         clearSuggestions()
         updateAutoCapitalize()
+        refreshRecentScreenshot(info)
     }
 
     override fun onUpdateSelection(
@@ -224,9 +228,11 @@ class ScanKeysImeService :
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        // Release camera, cancel AI tasks, clear transient strips, and turn off torch when the keyboard hides
+        // Release camera, cancel background jobs, clear transient strips, and turn off torch when hiding
         aiRewriteJob?.cancel()
         aiRewriteJob = null
+        screenshotCheckJob?.cancel()
+        screenshotCheckJob = null
         _uiState.update {
             it.copy(
                 mode = if (it.mode == KeyboardMode.SCANNER) KeyboardMode.TYPING else it.mode,
@@ -234,6 +240,7 @@ class ScanKeysImeService :
                 pendingManualCode = null,
                 currentSuggestions = emptyList(),
                 smartQrChips = emptyList(),
+                recentScreenshot = null,
                 aiIsLoading = false
             )
         }
@@ -245,6 +252,7 @@ class ScanKeysImeService :
         super.onDestroy()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         aiRewriteJob?.cancel()
+        screenshotCheckJob?.cancel()
         updateClipboardListener(enabled = false)
         actionHandler.release()
         store.clear()
@@ -315,6 +323,11 @@ class ScanKeysImeService :
                             state.smartQrChips
                         } else {
                             emptyList()
+                        },
+                        recentScreenshot = if (config.enableRecentScreenshot) {
+                            state.recentScreenshot
+                        } else {
+                            null
                         }
                     )
                 }
@@ -691,6 +704,47 @@ class ScanKeysImeService :
         updateAutoCapitalize()
     }
 
+    private fun refreshRecentScreenshot(editorInfo: EditorInfo? = currentInputEditorInfo) {
+        screenshotCheckJob?.cancel()
+        val config = themePreferences.config.value
+        if (!config.enableRecentScreenshot ||
+            !RecentScreenshotHelper.acceptsImages(editorInfo) ||
+            !RecentScreenshotHelper.hasMediaPermission(this)
+        ) {
+            _uiState.update { it.copy(recentScreenshot = null) }
+            return
+        }
+
+        screenshotCheckJob = serviceScope.launch {
+            val recent = RecentScreenshotHelper.findRecentScreenshot(
+                context = this@ScanKeysImeService,
+                lastHandledId = themePreferences.getLastHandledScreenshotId()
+            )
+            _uiState.update { it.copy(recentScreenshot = recent) }
+        }
+    }
+
+    private fun pasteRecentScreenshot(screenshot: RecentScreenshot) {
+        themePreferences.setLastHandledScreenshotId(screenshot.id)
+        _uiState.update { it.copy(recentScreenshot = null) }
+        actionHandler.triggerKeyFeedback()
+
+        serviceScope.launch {
+            RecentScreenshotHelper.commitScreenshot(
+                context = this@ScanKeysImeService,
+                inputConnection = currentInputConnection,
+                editorInfo = currentInputEditorInfo,
+                screenshotUri = screenshot.contentUri
+            )
+        }
+    }
+
+    private fun dismissRecentScreenshot(screenshot: RecentScreenshot) {
+        themePreferences.setLastHandledScreenshotId(screenshot.id)
+        _uiState.update { it.copy(recentScreenshot = null) }
+        actionHandler.triggerKeyFeedback()
+    }
+
     private fun commitScannedCode(rawValue: String, formatLabel: String) {
         if (rawValue.isBlank()) return
         val state = _uiState.value
@@ -779,12 +833,14 @@ class ScanKeysImeService :
                 enableClipboard = themeConfig.enableClipboard,
                 enableReverseQr = themeConfig.enableReverseQr,
                 enableAiAssistant = themeConfig.enableAiAssistant,
+                enableRecentScreenshot = themeConfig.enableRecentScreenshot,
                 isManualScanMode = state.isManualScanMode,
                 autoEnterEnabled = state.autoEnterEnabled,
                 scanSuffix = themeConfig.scanSuffix,
                 flashlightEnabled = state.flashlightEnabled,
                 currentSuggestions = state.currentSuggestions,
                 smartQrChips = state.smartQrChips,
+                recentScreenshot = state.recentScreenshot,
                 recentScans = state.scanHistory.take(10),
                 onScanClick = ::toggleScannerMode,
                 onToggleHistoryStrip = ::toggleHistoryStrip,
@@ -802,6 +858,8 @@ class ScanKeysImeService :
                 onReverseQrClick = ::toggleQrGeneratorMode,
                 onAiClick = ::toggleAiRewriteMode,
                 onSuggestionClick = ::onSuggestionSelected,
+                onScreenshotClick = ::pasteRecentScreenshot,
+                onDismissScreenshot = ::dismissRecentScreenshot,
                 onSmartQrChipClick = { chip ->
                     suppressNextSelectionSuggestions = true
                     actionHandler.commitText(chip.value)

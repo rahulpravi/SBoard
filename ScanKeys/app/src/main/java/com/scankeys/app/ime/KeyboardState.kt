@@ -2,6 +2,7 @@ package com.scankeys.app.ime
 
 import com.scankeys.app.data.AiTone
 import com.scankeys.app.data.ClipboardEntity
+import com.scankeys.app.data.RecentScreenshot
 import com.scankeys.app.data.ScanHistoryEntity
 
 /**
@@ -65,6 +66,7 @@ data class KeyboardUiState(
     val clipboardItems: List<ClipboardEntity> = emptyList(),
     val currentSuggestions: List<String> = emptyList(),
     val smartQrChips: List<SmartQrChip> = emptyList(),
+    val recentScreenshot: RecentScreenshot? = null,
     val reverseQrText: String? = null,
     val recentEmojis: List<String> = emptyList(),
     val aiTargetSnapshot: AiTargetSnapshot? = null,

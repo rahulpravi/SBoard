@@ -138,6 +138,7 @@ data class SBoardThemeConfig(
     val enableClipboard: Boolean = true,
     val enableReverseQr: Boolean = true,
     val enableDoubleSpacePeriod: Boolean = true,
+    val enableRecentScreenshot: Boolean = false,
     val scanSuffix: ScanSuffix = ScanSuffix.ENTER,
     val enableAiAssistant: Boolean = false,
     val aiProvider: AiProvider = AiProvider.GEMINI,
@@ -232,6 +233,18 @@ class ThemePreferences private constructor(context: Context) {
         prefs.edit().putBoolean(KEY_ENABLE_DOUBLE_SPACE_PERIOD, enabled).apply()
     }
 
+    fun setEnableRecentScreenshot(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLE_RECENT_SCREENSHOT, enabled).apply()
+    }
+
+    fun getLastHandledScreenshotId(): Long {
+        return prefs.getLong(KEY_LAST_HANDLED_SCREENSHOT_ID, -1L)
+    }
+
+    fun setLastHandledScreenshotId(screenshotId: Long) {
+        prefs.edit().putLong(KEY_LAST_HANDLED_SCREENSHOT_ID, screenshotId).apply()
+    }
+
     fun setScanSuffix(suffix: ScanSuffix) {
         prefs.edit().putString(KEY_SCAN_SUFFIX, suffix.name).apply()
     }
@@ -292,6 +305,7 @@ class ThemePreferences private constructor(context: Context) {
             enableClipboard = prefs.getBoolean(KEY_ENABLE_CLIPBOARD, true),
             enableReverseQr = prefs.getBoolean(KEY_ENABLE_REVERSE_QR, true),
             enableDoubleSpacePeriod = prefs.getBoolean(KEY_ENABLE_DOUBLE_SPACE_PERIOD, true),
+            enableRecentScreenshot = prefs.getBoolean(KEY_ENABLE_RECENT_SCREENSHOT, false),
             scanSuffix = ScanSuffix.fromName(prefs.getString(KEY_SCAN_SUFFIX, null)),
             enableAiAssistant = prefs.getBoolean(KEY_ENABLE_AI_ASSISTANT, false),
             aiProvider = provider,
@@ -318,6 +332,8 @@ class ThemePreferences private constructor(context: Context) {
         private const val KEY_ENABLE_CLIPBOARD = "enable_clipboard"
         private const val KEY_ENABLE_REVERSE_QR = "enable_reverse_qr"
         private const val KEY_ENABLE_DOUBLE_SPACE_PERIOD = "enable_double_space_period"
+        private const val KEY_ENABLE_RECENT_SCREENSHOT = "enable_recent_screenshot"
+        private const val KEY_LAST_HANDLED_SCREENSHOT_ID = "last_handled_screenshot_id"
         private const val KEY_SCAN_SUFFIX = "scan_suffix"
         private const val KEY_ENABLE_AI_ASSISTANT = "enable_ai_assistant"
         private const val KEY_AI_PROVIDER = "ai_provider"
