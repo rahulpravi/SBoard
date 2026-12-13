@@ -1,5 +1,6 @@
 package com.scankeys.app.ime
 
+import com.scankeys.app.data.AiTone
 import com.scankeys.app.data.ClipboardEntity
 import com.scankeys.app.data.ScanHistoryEntity
 
@@ -13,6 +14,7 @@ enum class KeyboardMode {
     EMOJI,
     CLIPBOARD,
     QR_GENERATOR,
+    AI_REWRITE,
     SCANNER,
     HISTORY
 }
@@ -43,6 +45,16 @@ data class SmartQrChip(
 )
 
 /**
+ * Snapshot of selected text or field text around the cursor for exact AI replacement.
+ */
+data class AiTargetSnapshot(
+    val text: String,
+    val isSelection: Boolean,
+    val beforeLength: Int,
+    val afterLength: Int
+)
+
+/**
  * Immutable UI state for the ScanKeys IME surface.
  */
 data class KeyboardUiState(
@@ -55,6 +67,11 @@ data class KeyboardUiState(
     val smartQrChips: List<SmartQrChip> = emptyList(),
     val reverseQrText: String? = null,
     val recentEmojis: List<String> = emptyList(),
+    val aiTargetSnapshot: AiTargetSnapshot? = null,
+    val aiSelectedTone: AiTone? = null,
+    val aiRewrittenText: String? = null,
+    val aiIsLoading: Boolean = false,
+    val aiErrorMessage: String? = null,
     val autoEnterEnabled: Boolean = false,
     val flashlightEnabled: Boolean = false,
     val isManualScanMode: Boolean = false,

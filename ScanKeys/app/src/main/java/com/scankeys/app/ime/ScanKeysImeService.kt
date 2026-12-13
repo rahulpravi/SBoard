@@ -41,11 +41,15 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.scankeys.app.data.AiConfig
+import com.scankeys.app.data.AiRewriteClient
+import com.scankeys.app.data.AiTone
 import com.scankeys.app.data.ClipboardDao
 import com.scankeys.app.data.LearnedWordDao
 import com.scankeys.app.data.ScanHistoryDao
 import com.scankeys.app.data.ScanHistoryDatabase
 import com.scankeys.app.data.ScanHistoryEntity
+import com.scankeys.app.ui.components.AiRewritePanel
 import com.scankeys.app.ui.components.ClipboardPanel
 import com.scankeys.app.ui.components.EmojiPanel
 import com.scankeys.app.ui.components.HistorySheet
@@ -63,6 +67,7 @@ import com.scankeys.app.ui.theme.ScanKeysTheme
 import com.scankeys.app.ui.theme.ThemePreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,6 +112,8 @@ class ScanKeysImeService :
 
     @Volatile
     private var suppressNextSelectionSuggestions: Boolean = false
+
+    private var aiRewriteJob: Job? = null
 
     private val _uiState = MutableStateFlow(KeyboardUiState())
     val uiState: StateFlow<KeyboardUiState> = _uiState.asStateFlow()
@@ -217,14 +224,17 @@ class ScanKeysImeService :
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        // Release camera, clear transient strips, and turn off torch when the keyboard hides
+        // Release camera, cancel AI tasks, clear transient strips, and turn off torch when the keyboard hides
+        aiRewriteJob?.cancel()
+        aiRewriteJob = null
         _uiState.update {
             it.copy(
                 mode = if (it.mode == KeyboardMode.SCANNER) KeyboardMode.TYPING else it.mode,
                 flashlightEnabled = false,
                 pendingManualCode = null,
                 currentSuggestions = emptyList(),
-                smartQrChips = emptyList()
+                smartQrChips = emptyList(),
+                aiIsLoading = false
             )
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -234,6 +244,7 @@ class ScanKeysImeService :
     override fun onDestroy() {
         super.onDestroy()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        aiRewriteJob?.cancel()
         updateClipboardListener(enabled = false)
         actionHandler.release()
         store.clear()
@@ -285,6 +296,11 @@ class ScanKeysImeService :
                         state.mode == KeyboardMode.EMOJI && !config.enableEmojiPicker -> KeyboardMode.TYPING
                         state.mode == KeyboardMode.CLIPBOARD && !config.enableClipboard -> KeyboardMode.TYPING
                         state.mode == KeyboardMode.QR_GENERATOR && !config.enableReverseQr -> KeyboardMode.TYPING
+                        state.mode == KeyboardMode.AI_REWRITE && !config.enableAiAssistant -> {
+                            aiRewriteJob?.cancel()
+                            aiRewriteJob = null
+                            KeyboardMode.TYPING
+                        }
                         else -> state.mode
                     }
                     state.copy(
@@ -579,6 +595,102 @@ class ScanKeysImeService :
         commitScannedCode(code, state.pendingManualFormat)
     }
 
+    private fun toggleAiRewriteMode() {
+        if (_uiState.value.mode == KeyboardMode.AI_REWRITE) {
+            aiRewriteJob?.cancel()
+            aiRewriteJob = null
+            _uiState.update {
+                it.copy(
+                    mode = KeyboardMode.TYPING,
+                    aiIsLoading = false
+                )
+            }
+            actionHandler.triggerKeyFeedback()
+            return
+        }
+
+        val snapshot = actionHandler.captureAiTargetText()
+        _uiState.update {
+            it.copy(
+                mode = KeyboardMode.AI_REWRITE,
+                flashlightEnabled = false,
+                pendingManualCode = null,
+                aiTargetSnapshot = snapshot,
+                aiSelectedTone = null,
+                aiRewrittenText = null,
+                aiIsLoading = false,
+                aiErrorMessage = null
+            )
+        }
+        actionHandler.triggerKeyFeedback()
+    }
+
+    private fun runAiRewrite(tone: AiTone) {
+        val snapshot = _uiState.value.aiTargetSnapshot ?: return
+        val config = themePreferences.config.value
+
+        aiRewriteJob?.cancel()
+        _uiState.update {
+            it.copy(
+                aiSelectedTone = tone,
+                aiIsLoading = true,
+                aiErrorMessage = null
+            )
+        }
+        actionHandler.triggerKeyFeedback()
+
+        aiRewriteJob = serviceScope.launch {
+            val result = AiRewriteClient.rewriteText(
+                text = snapshot.text,
+                tone = tone,
+                config = AiConfig(
+                    provider = config.aiProvider,
+                    apiKey = config.aiApiKey,
+                    model = config.aiModel
+                )
+            )
+            result.onSuccess { rewritten ->
+                _uiState.update {
+                    it.copy(
+                        aiIsLoading = false,
+                        aiRewrittenText = rewritten,
+                        aiErrorMessage = null
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        aiIsLoading = false,
+                        aiErrorMessage = error.message ?: "Unable to rewrite text."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyAiReplacement() {
+        val state = _uiState.value
+        val snapshot = state.aiTargetSnapshot ?: return
+        val rewritten = state.aiRewrittenText?.takeIf { it.isNotBlank() } ?: return
+
+        suppressNextSelectionSuggestions = true
+        actionHandler.replaceAiTargetText(snapshot, rewritten)
+        aiRewriteJob?.cancel()
+        aiRewriteJob = null
+        _uiState.update {
+            it.copy(
+                mode = KeyboardMode.TYPING,
+                aiTargetSnapshot = null,
+                aiSelectedTone = null,
+                aiRewrittenText = null,
+                aiIsLoading = false,
+                aiErrorMessage = null
+            )
+        }
+        clearSuggestions()
+        updateAutoCapitalize()
+    }
+
     private fun commitScannedCode(rawValue: String, formatLabel: String) {
         if (rawValue.isBlank()) return
         val state = _uiState.value
@@ -659,12 +771,14 @@ class ScanKeysImeService :
                 isEmojiActive = state.mode == KeyboardMode.EMOJI,
                 isClipboardActive = state.mode == KeyboardMode.CLIPBOARD,
                 isQrGeneratorActive = state.mode == KeyboardMode.QR_GENERATOR,
+                isAiActive = state.mode == KeyboardMode.AI_REWRITE,
                 showHistoryStrip = themeConfig.showHistoryStrip,
                 enableWordSuggestions = themeConfig.enableWordSuggestions,
                 enableEmojiPicker = themeConfig.enableEmojiPicker,
                 enableSmartQrParser = themeConfig.enableSmartQrParser,
                 enableClipboard = themeConfig.enableClipboard,
                 enableReverseQr = themeConfig.enableReverseQr,
+                enableAiAssistant = themeConfig.enableAiAssistant,
                 isManualScanMode = state.isManualScanMode,
                 autoEnterEnabled = state.autoEnterEnabled,
                 scanSuffix = themeConfig.scanSuffix,
@@ -686,6 +800,7 @@ class ScanKeysImeService :
                 onEmojiClick = ::toggleEmojiMode,
                 onClipboardClick = ::toggleClipboardMode,
                 onReverseQrClick = ::toggleQrGeneratorMode,
+                onAiClick = ::toggleAiRewriteMode,
                 onSuggestionClick = ::onSuggestionSelected,
                 onSmartQrChipClick = { chip ->
                     suppressNextSelectionSuggestions = true
@@ -853,6 +968,36 @@ class ScanKeysImeService :
                             sourceText = state.reverseQrText,
                             onClose = {
                                 _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
+                                actionHandler.triggerKeyFeedback()
+                            }
+                        )
+                    }
+
+                    KeyboardMode.AI_REWRITE -> {
+                        AiRewritePanel(
+                            hasApiKey = themeConfig.aiApiKey.isNotBlank(),
+                            originalText = state.aiTargetSnapshot?.text,
+                            selectedTone = state.aiSelectedTone,
+                            rewrittenText = state.aiRewrittenText,
+                            isLoading = state.aiIsLoading,
+                            errorMessage = state.aiErrorMessage,
+                            onSelectTone = ::runAiRewrite,
+                            onRetry = {
+                                state.aiSelectedTone?.let(::runAiRewrite)
+                            },
+                            onReplace = ::applyAiReplacement,
+                            onOpenSettings = {
+                                actionHandler.openSettings()
+                            },
+                            onClose = {
+                                aiRewriteJob?.cancel()
+                                aiRewriteJob = null
+                                _uiState.update {
+                                    it.copy(
+                                        mode = KeyboardMode.TYPING,
+                                        aiIsLoading = false
+                                    )
+                                }
                                 actionHandler.triggerKeyFeedback()
                             }
                         )

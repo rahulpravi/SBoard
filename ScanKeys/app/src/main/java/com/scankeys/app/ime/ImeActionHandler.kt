@@ -130,6 +130,58 @@ class ImeActionHandler(
     }
 
     /**
+     * Captures selected text (preferred) or surrounding text around the cursor for AI rewriting.
+     */
+    fun captureAiTargetText(): AiTargetSnapshot? {
+        val ic = service.currentInputConnection ?: return null
+        val selected = ic.getSelectedText(0)?.toString()
+        if (!selected.isNullOrEmpty()) {
+            return AiTargetSnapshot(
+                text = selected,
+                isSelection = true,
+                beforeLength = 0,
+                afterLength = 0
+            )
+        }
+        val before = ic.getTextBeforeCursor(500, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(500, 0)?.toString().orEmpty()
+        val combined = before + after
+        if (combined.isBlank()) return null
+        return AiTargetSnapshot(
+            text = combined,
+            isSelection = false,
+            beforeLength = before.length,
+            afterLength = after.length
+        )
+    }
+
+    /**
+     * Atomically replaces either the selected text or captured field text with the AI result.
+     */
+    fun replaceAiTargetText(snapshot: AiTargetSnapshot, replacement: String) {
+        lastSpaceTapElapsedMs = 0L
+        val ic = service.currentInputConnection ?: return
+        ic.beginBatchEdit()
+        try {
+            if (snapshot.isSelection) {
+                val activeSelected = ic.getSelectedText(0)?.toString()
+                if (!activeSelected.isNullOrEmpty()) {
+                    ic.commitText(replacement, 1)
+                } else {
+                    ic.deleteSurroundingText(snapshot.text.length, 0)
+                    ic.commitText(replacement, 1)
+                }
+            } else {
+                ic.deleteSurroundingText(snapshot.beforeLength, snapshot.afterLength)
+                ic.commitText(replacement, 1)
+            }
+        } finally {
+            ic.endBatchEdit()
+        }
+        triggerKeyFeedback(AudioManager.FX_KEYPRESS_STANDARD)
+    }
+
+    /**
      * Returns the trailing alphabetic word immediately before the cursor.
      */
     fun getCurrentWordBeforeCursor(): String {

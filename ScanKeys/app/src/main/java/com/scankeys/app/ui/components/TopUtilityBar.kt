@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.EmojiEmotions
@@ -51,8 +53,9 @@ import com.scankeys.app.ui.theme.ScanSuffix
  * Two-row utility header above the keyboard / scanner area:
  * - Row 1: Primary bar with feature-flagged icons (Emoji, Clipboard, Make QR, History, Settings),
  *   or merged scanner controls (Auto/Manual, Auto-Suffix, Flashlight) when scanner is active.
- * - Row 2: Smart unified strip showing live Word Suggestions, Smart UPI/Wi-Fi QR Chips,
- *   or Recent Scan Chips (collapsed when inactive or while scanning).
+ * - Row 2: Smart unified strip (fixed 36.dp height while typing so the keyboard never jumps),
+ *   showing Word Suggestions, Smart UPI/Wi-Fi QR Chips, Recent Scan Chips, or an empty Spacer;
+ *   collapses to 0.dp when scanning or when both Word Suggestions and History Strip are off.
  */
 @Composable
 fun TopUtilityBar(
@@ -61,12 +64,14 @@ fun TopUtilityBar(
     isEmojiActive: Boolean,
     isClipboardActive: Boolean,
     isQrGeneratorActive: Boolean,
+    isAiActive: Boolean,
     showHistoryStrip: Boolean,
     enableWordSuggestions: Boolean,
     enableEmojiPicker: Boolean,
     enableSmartQrParser: Boolean,
     enableClipboard: Boolean,
     enableReverseQr: Boolean,
+    enableAiAssistant: Boolean,
     isManualScanMode: Boolean,
     autoEnterEnabled: Boolean,
     scanSuffix: ScanSuffix,
@@ -82,6 +87,7 @@ fun TopUtilityBar(
     onEmojiClick: () -> Unit,
     onClipboardClick: () -> Unit,
     onReverseQrClick: () -> Unit,
+    onAiClick: () -> Unit,
     onSuggestionClick: (String) -> Unit,
     onSmartQrChipClick: (SmartQrChip) -> Unit,
     onDismissSmartQr: () -> Unit,
@@ -91,9 +97,8 @@ fun TopUtilityBar(
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
-    val showSuggestionsRow = !isScannerActive && enableWordSuggestions && currentSuggestions.isNotEmpty()
-    val showSmartQrRow = !isScannerActive && !showSuggestionsRow && enableSmartQrParser && smartQrChips.isNotEmpty()
-    val showHistoryRow = !isScannerActive && !showSuggestionsRow && !showSmartQrRow && showHistoryStrip && recentScans.isNotEmpty()
+    val hasSmartQrChips = enableSmartQrParser && smartQrChips.isNotEmpty()
+    val showRow2 = !isScannerActive && (enableWordSuggestions || showHistoryStrip || hasSmartQrChips)
 
     Column(
         modifier = modifier
@@ -209,7 +214,7 @@ fun TopUtilityBar(
                 // Feature-flagged utility icons + History + Settings
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     if (enableEmojiPicker) {
                         UtilityIconButton(
@@ -235,6 +240,14 @@ fun TopUtilityBar(
                             onClick = onReverseQrClick
                         )
                     }
+                    if (enableAiAssistant) {
+                        UtilityIconButton(
+                            icon = Icons.Rounded.AutoAwesome,
+                            contentDescription = "AI rewrite",
+                            isActive = isAiActive,
+                            onClick = onAiClick
+                        )
+                    }
                     UtilityIconButton(
                         icon = Icons.Rounded.History,
                         contentDescription = "Scan history",
@@ -251,94 +264,100 @@ fun TopUtilityBar(
             }
         }
 
-        // Row 2: Smart Unified Strip (Suggestions -> Smart QR Chips -> Recent Scans -> Collapsed)
-        when {
-            showSuggestionsRow -> {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(colors.background),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    itemsIndexed(
-                        items = currentSuggestions,
-                        key = { index, word -> "$index-$word" }
-                    ) { index, suggestion ->
-                        StripPillChip(
-                            text = suggestion,
-                            highlighted = index == 0,
-                            maxWidthDp = 148,
-                            onClick = { onSuggestionClick(suggestion) }
-                        )
-                    }
-                }
-            }
-
-            showSmartQrRow -> {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(colors.background),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    itemsIndexed(
-                        items = smartQrChips,
-                        key = { index, chip -> "$index-${chip.label}" }
-                    ) { index, chip ->
-                        StripPillChip(
-                            text = chip.label,
-                            highlighted = index == 0,
-                            maxWidthDp = 190,
-                            onClick = { onSmartQrChipClick(chip) }
-                        )
-                    }
-                    item(key = "dismiss_smart_qr") {
-                        Surface(
-                            onClick = onDismissSmartQr,
-                            shape = RoundedCornerShape(50),
-                            color = colors.secondaryKey,
-                            border = BorderStroke(1.dp, colors.chipBorder),
-                            modifier = Modifier.size(26.dp)
+        // Row 2: Fixed 36.dp unified strip (collapsed only in Scanner mode or when both toggles are OFF)
+        if (showRow2) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .background(colors.background),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                when {
+                    enableWordSuggestions && currentSuggestions.isNotEmpty() -> {
+                        LazyRow(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Dismiss QR chips",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(14.dp)
+                            itemsIndexed(
+                                items = currentSuggestions,
+                                key = { index, word -> "$index-$word" }
+                            ) { index, suggestion ->
+                                StripPillChip(
+                                    text = suggestion,
+                                    highlighted = index == 0,
+                                    maxWidthDp = 148,
+                                    onClick = { onSuggestionClick(suggestion) }
                                 )
                             }
                         }
                     }
-                }
-            }
 
-            showHistoryRow -> {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(colors.background),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    items(
-                        items = recentScans.take(10),
-                        key = { it.id }
-                    ) { scan ->
-                        StripPillChip(
-                            text = scan.content,
-                            highlighted = false,
-                            maxWidthDp = 160,
-                            onClick = { onRecentChipClick(scan.content) }
-                        )
+                    hasSmartQrChips -> {
+                        LazyRow(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            itemsIndexed(
+                                items = smartQrChips,
+                                key = { index, chip -> "$index-${chip.label}" }
+                            ) { index, chip ->
+                                StripPillChip(
+                                    text = chip.label,
+                                    highlighted = index == 0,
+                                    maxWidthDp = 190,
+                                    onClick = { onSmartQrChipClick(chip) }
+                                )
+                            }
+                            item(key = "dismiss_smart_qr") {
+                                Surface(
+                                    onClick = onDismissSmartQr,
+                                    shape = RoundedCornerShape(50),
+                                    color = colors.secondaryKey,
+                                    border = BorderStroke(1.dp, colors.chipBorder),
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Dismiss QR chips",
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    showHistoryStrip && recentScans.isNotEmpty() -> {
+                        LazyRow(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            items(
+                                items = recentScans.take(10),
+                                key = { it.id }
+                            ) { scan ->
+                                StripPillChip(
+                                    text = scan.content,
+                                    highlighted = false,
+                                    maxWidthDp = 160,
+                                    onClick = { onRecentChipClick(scan.content) }
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        // Reserve the 36.dp height when empty so keyboard height never shifts
+                        Spacer(modifier = Modifier.fillMaxSize())
                     }
                 }
             }
@@ -387,13 +406,13 @@ private fun UtilityIconButton(
     val colors = SBoardTheme.colors
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(29.dp)
+        modifier = Modifier.size(28.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (isActive) colors.accent else colors.textSecondary,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }

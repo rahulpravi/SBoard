@@ -42,8 +42,14 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -62,6 +68,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +79,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -79,13 +89,17 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.scankeys.app.data.AiConfig
+import com.scankeys.app.data.AiRewriteClient
 import com.scankeys.app.ui.theme.AccentColorPreset
+import com.scankeys.app.ui.theme.AiProvider
 import com.scankeys.app.ui.theme.KeyboardBaseTheme
 import com.scankeys.app.ui.theme.SBoardTheme
 import com.scankeys.app.ui.theme.SBoardThemeConfig
 import com.scankeys.app.ui.theme.ScanKeysTheme
 import com.scankeys.app.ui.theme.ScanSuffix
 import com.scankeys.app.ui.theme.ThemePreferences
+import kotlinx.coroutines.launch
 
 private enum class MainTab {
     SETUP,
@@ -752,6 +766,227 @@ private fun SettingsTab(
                 selectedSuffix = themeConfig.scanSuffix,
                 onSelectSuffix = { themePreferences.setScanSuffix(it) }
             )
+        }
+
+        // Bring-Your-Own-Free-API-Key AI assistant section
+        AiAssistantSettingsSection(
+            themeConfig = themeConfig,
+            themePreferences = themePreferences
+        )
+    }
+}
+
+@Composable
+private fun AiAssistantSettingsSection(
+    themeConfig: SBoardThemeConfig,
+    themePreferences: ThemePreferences
+) {
+    val colors = SBoardTheme.colors
+    val scope = rememberCoroutineScope()
+    var showApiKey by remember { mutableStateOf(false) }
+    var isTesting by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accent,
+        unfocusedBorderColor = colors.chipBorder,
+        focusedContainerColor = colors.secondaryKey,
+        unfocusedContainerColor = colors.secondaryKey,
+        focusedLabelColor = colors.accent,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accent
+    )
+
+    SettingsSectionCard(title = "AI Assistant (Free API)") {
+        SettingSwitchRow(
+            title = "Enable AI Assistant",
+            subtitle = "Show ✨ AI rewrite button on keyboard. Network is used only when you tap Rewrite.",
+            checked = themeConfig.enableAiAssistant,
+            onCheckedChange = { themePreferences.setEnableAiAssistant(it) }
+        )
+
+        if (themeConfig.enableAiAssistant) {
+            HorizontalDivider(color = colors.chipBorder)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Provider",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AiProvider.entries.forEach { provider ->
+                        val selected = themeConfig.aiProvider == provider
+                        Surface(
+                            onClick = {
+                                themePreferences.setAiProvider(provider)
+                                testResult = null
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) colors.accent else colors.secondaryKey,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) colors.accent else colors.chipBorder
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            ) {
+                                Text(
+                                    text = provider.label,
+                                    color = if (selected) colors.onAccent else colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = themeConfig.aiApiKey,
+                    onValueChange = {
+                        themePreferences.setAiApiKey(it)
+                        testResult = null
+                    },
+                    label = { Text("API Key", fontSize = 12.sp) },
+                    placeholder = {
+                        Text(
+                            text = if (themeConfig.aiProvider == AiProvider.GEMINI) "AIza..." else "sk-or-...",
+                            color = colors.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = if (showApiKey) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                            Icon(
+                                imageVector = if (showApiKey) {
+                                    Icons.Rounded.VisibilityOff
+                                } else {
+                                    Icons.Rounded.Visibility
+                                },
+                                contentDescription = if (showApiKey) "Hide API key" else "Show API key",
+                                tint = colors.textSecondary
+                            )
+                        }
+                    },
+                    colors = textFieldColors,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = themeConfig.aiModel,
+                    onValueChange = {
+                        themePreferences.setAiModel(it)
+                        testResult = null
+                    },
+                    label = { Text("Model ID", fontSize = 12.sp) },
+                    placeholder = {
+                        Text(
+                            text = themeConfig.aiProvider.defaultModel,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    },
+                    singleLine = true,
+                    colors = textFieldColors,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (isTesting) return@Button
+                            isTesting = true
+                            testResult = null
+                            scope.launch {
+                                val result = AiRewriteClient.testConnection(
+                                    AiConfig(
+                                        provider = themeConfig.aiProvider,
+                                        apiKey = themeConfig.aiApiKey,
+                                        model = themeConfig.aiModel.ifBlank {
+                                            themeConfig.aiProvider.defaultModel
+                                        }
+                                    )
+                                )
+                                isTesting = false
+                                testResult = result.fold(
+                                    onSuccess = { msg -> true to msg },
+                                    onFailure = { err ->
+                                        false to (err.message ?: "Connection failed.")
+                                    }
+                                )
+                            }
+                        },
+                        enabled = !isTesting,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent,
+                            disabledContainerColor = colors.secondaryKey,
+                            disabledContentColor = colors.textSecondary
+                        )
+                    ) {
+                        if (isTesting) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = colors.textSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Testing...",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else {
+                            Text(
+                                text = "Test Connection",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                testResult?.let { (isSuccess, message) ->
+                    Text(
+                        text = message,
+                        color = if (isSuccess) Color(0xFF10B981) else Color(0xFFEF4444),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
     }
 }

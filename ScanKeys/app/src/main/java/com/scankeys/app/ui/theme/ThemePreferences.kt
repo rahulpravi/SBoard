@@ -86,6 +86,23 @@ enum class AccentColorPreset(
 }
 
 /**
+ * Supported BYOK AI providers for the optional inline rewrite assistant.
+ */
+enum class AiProvider(
+    val displayName: String,
+    val defaultModel: String
+) {
+    GEMINI("Google Gemini (Free)", "gemini-2.5-flash"),
+    OPENROUTER("OpenRouter (:free)", "meta-llama/llama-3.3-70b-instruct:free");
+
+    companion object {
+        fun fromName(name: String?): AiProvider {
+            return entries.firstOrNull { it.name == name } ?: GEMINI
+        }
+    }
+}
+
+/**
  * Suffix appended automatically after a scan when Batch/Auto-Suffix mode is enabled.
  */
 enum class ScanSuffix(val label: String) {
@@ -121,7 +138,11 @@ data class SBoardThemeConfig(
     val enableClipboard: Boolean = true,
     val enableReverseQr: Boolean = true,
     val enableDoubleSpacePeriod: Boolean = true,
-    val scanSuffix: ScanSuffix = ScanSuffix.ENTER
+    val scanSuffix: ScanSuffix = ScanSuffix.ENTER,
+    val enableAiAssistant: Boolean = false,
+    val aiProvider: AiProvider = AiProvider.GEMINI,
+    val aiApiKey: String = "",
+    val aiModel: String = AiProvider.GEMINI.defaultModel
 )
 
 /**
@@ -215,6 +236,30 @@ class ThemePreferences private constructor(context: Context) {
         prefs.edit().putString(KEY_SCAN_SUFFIX, suffix.name).apply()
     }
 
+    fun setEnableAiAssistant(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLE_AI_ASSISTANT, enabled).apply()
+    }
+
+    fun setAiProvider(provider: AiProvider) {
+        val currentModel = prefs.getString(KEY_AI_MODEL, null).orEmpty()
+        val isEmptyOrProviderDefault = currentModel.isBlank() ||
+            AiProvider.entries.any { it.defaultModel == currentModel }
+        prefs.edit().apply {
+            putString(KEY_AI_PROVIDER, provider.name)
+            if (isEmptyOrProviderDefault) {
+                putString(KEY_AI_MODEL, provider.defaultModel)
+            }
+        }.apply()
+    }
+
+    fun setAiApiKey(apiKey: String) {
+        prefs.edit().putString(KEY_AI_API_KEY, apiKey.trim()).apply()
+    }
+
+    fun setAiModel(model: String) {
+        prefs.edit().putString(KEY_AI_MODEL, model.trim()).apply()
+    }
+
     fun getRecentEmojis(): List<String> {
         val raw = prefs.getString(KEY_RECENT_EMOJIS, null).orEmpty()
         if (raw.isBlank()) return emptyList()
@@ -229,6 +274,8 @@ class ThemePreferences private constructor(context: Context) {
 
     private fun readConfig(): SBoardThemeConfig {
         val legacyHaptic = prefs.getBoolean(KEY_HAPTIC_ENABLED, true)
+        val provider = AiProvider.fromName(prefs.getString(KEY_AI_PROVIDER, null))
+        val storedModel = prefs.getString(KEY_AI_MODEL, null)?.takeIf { it.isNotBlank() }
         return SBoardThemeConfig(
             baseTheme = KeyboardBaseTheme.fromName(prefs.getString(KEY_BASE_THEME, null)),
             accentColor = AccentColorPreset.fromName(prefs.getString(KEY_ACCENT_COLOR, null)),
@@ -245,7 +292,11 @@ class ThemePreferences private constructor(context: Context) {
             enableClipboard = prefs.getBoolean(KEY_ENABLE_CLIPBOARD, true),
             enableReverseQr = prefs.getBoolean(KEY_ENABLE_REVERSE_QR, true),
             enableDoubleSpacePeriod = prefs.getBoolean(KEY_ENABLE_DOUBLE_SPACE_PERIOD, true),
-            scanSuffix = ScanSuffix.fromName(prefs.getString(KEY_SCAN_SUFFIX, null))
+            scanSuffix = ScanSuffix.fromName(prefs.getString(KEY_SCAN_SUFFIX, null)),
+            enableAiAssistant = prefs.getBoolean(KEY_ENABLE_AI_ASSISTANT, false),
+            aiProvider = provider,
+            aiApiKey = prefs.getString(KEY_AI_API_KEY, null).orEmpty(),
+            aiModel = storedModel ?: provider.defaultModel
         )
     }
 
@@ -268,6 +319,10 @@ class ThemePreferences private constructor(context: Context) {
         private const val KEY_ENABLE_REVERSE_QR = "enable_reverse_qr"
         private const val KEY_ENABLE_DOUBLE_SPACE_PERIOD = "enable_double_space_period"
         private const val KEY_SCAN_SUFFIX = "scan_suffix"
+        private const val KEY_ENABLE_AI_ASSISTANT = "enable_ai_assistant"
+        private const val KEY_AI_PROVIDER = "ai_provider"
+        private const val KEY_AI_API_KEY = "ai_api_key"
+        private const val KEY_AI_MODEL = "ai_model"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
 
         @Volatile
