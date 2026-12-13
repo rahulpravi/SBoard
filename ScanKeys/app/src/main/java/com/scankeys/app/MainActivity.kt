@@ -737,6 +737,13 @@ private fun SettingsTab(
                 checked = themeConfig.enableWordSuggestions,
                 onCheckedChange = { themePreferences.setEnableWordSuggestions(it) }
             )
+            HorizontalDivider(color = colors.chipBorder)
+            SettingSwitchRow(
+                title = "Pop-up on keypress",
+                subtitle = "Show floating key preview bubble when tapping keys",
+                checked = themeConfig.enableKeyPreviewPopup,
+                onCheckedChange = { themePreferences.setEnableKeyPreviewPopup(it) }
+            )
         }
 
         // Features section (feature flags dynamically show/hide IME features)

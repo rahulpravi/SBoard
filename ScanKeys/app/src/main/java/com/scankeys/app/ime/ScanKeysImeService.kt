@@ -6,28 +6,48 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
-import android.media.AudioManager
 import android.os.Build
+import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -72,11 +92,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * SBoard InputMethodService implementing LifecycleOwner, ViewModelStoreOwner,
@@ -135,12 +157,12 @@ class ScanKeysImeService :
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
-        actionHandler = ImeActionHandler(this)
+        themePreferences = ThemePreferences.getInstance(this)
+        actionHandler = ImeActionHandler(this, themePreferences.config)
         val database = ScanHistoryDatabase.getInstance(this)
         scanHistoryDao = database.scanHistoryDao()
         learnedWordDao = database.learnedWordDao()
         clipboardDao = database.clipboardDao()
-        themePreferences = ThemePreferences.getInstance(this)
 
         _uiState.update { it.copy(recentEmojis = themePreferences.getRecentEmojis()) }
 
@@ -164,6 +186,7 @@ class ScanKeysImeService :
         syncImeNavigationBar(themePreferences.config.value)
 
         return ComposeView(this).apply {
+            actionHandler.inputView = this
             setViewTreeLifecycleOwner(this@ScanKeysImeService)
             setViewTreeViewModelStoreOwner(this@ScanKeysImeService)
             setViewTreeSavedStateRegistryOwner(this@ScanKeysImeService)
@@ -189,7 +212,18 @@ class ScanKeysImeService :
         themePreferences.refresh()
         syncImeNavigationBar(themePreferences.config.value)
         refreshCameraPermission()
-        clearSuggestions()
+
+        val typeClass = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
+        val initialMode = if (typeClass == InputType.TYPE_CLASS_NUMBER ||
+            typeClass == InputType.TYPE_CLASS_PHONE
+        ) {
+            KeyboardMode.NUMPAD
+        } else {
+            KeyboardMode.TYPING
+        }
+
+        resetTransientUiState(initialMode)
+        refreshHasInputText()
         updateAutoCapitalize()
         refreshRecentScreenshot(info)
     }
@@ -213,6 +247,7 @@ class ScanKeysImeService :
         if (suppressNextSelectionSuggestions) {
             suppressNextSelectionSuggestions = false
             clearSuggestions()
+            refreshHasInputText()
             return
         }
         if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
@@ -224,28 +259,39 @@ class ScanKeysImeService :
             }
             updateAutoCapitalize()
         }
+        refreshHasInputText()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        // Release camera, cancel background jobs, clear transient strips, and turn off torch when hiding
-        aiRewriteJob?.cancel()
-        aiRewriteJob = null
+        // Release camera, cancel background jobs, reset mode, and turn off torch when hiding
         screenshotCheckJob?.cancel()
         screenshotCheckJob = null
+        resetTransientUiState(KeyboardMode.TYPING)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+    }
+
+    private fun resetTransientUiState(targetMode: KeyboardMode) {
+        aiRewriteJob?.cancel()
+        aiRewriteJob = null
         _uiState.update {
             it.copy(
-                mode = if (it.mode == KeyboardMode.SCANNER) KeyboardMode.TYPING else it.mode,
+                mode = targetMode,
+                symbolPage = SymbolPage.PRIMARY,
                 flashlightEnabled = false,
                 pendingManualCode = null,
                 currentSuggestions = emptyList(),
                 smartQrChips = emptyList(),
                 recentScreenshot = null,
-                aiIsLoading = false
+                aiTargetSnapshot = null,
+                aiSelectedTone = null,
+                aiRewrittenText = null,
+                aiIsLoading = false,
+                aiErrorMessage = null,
+                hasInputText = false
             )
         }
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
     }
 
     override fun onDestroy() {
@@ -290,12 +336,6 @@ class ScanKeysImeService :
     private fun observeThemePreferences() {
         serviceScope.launch {
             themePreferences.config.collect { config ->
-                actionHandler.vibrateOnKeypress = config.vibrateOnKeypress
-                actionHandler.soundOnKeypress = config.soundOnKeypress
-                actionHandler.beepOnScan = config.beepOnScan
-                actionHandler.vibrateOnScan = config.vibrateOnScan
-                actionHandler.enableDoubleSpacePeriod = config.enableDoubleSpacePeriod
-
                 updateClipboardListener(enabled = config.enableClipboard)
                 syncImeNavigationBar(config)
 
@@ -416,6 +456,7 @@ class ScanKeysImeService :
                 pendingManualCode = null
             )
         }
+        actionHandler.triggerKeyFeedback()
     }
 
     private fun toggleManualScanMode() {
@@ -522,6 +563,21 @@ class ScanKeysImeService :
         }
     }
 
+    private fun refreshHasInputText() {
+        val ic = currentInputConnection
+        val hasText = if (ic == null) {
+            false
+        } else {
+            val before = ic.getTextBeforeCursor(16, 0)?.toString().orEmpty()
+            val selected = ic.getSelectedText(0)?.toString().orEmpty()
+            val after = ic.getTextAfterCursor(16, 0)?.toString().orEmpty()
+            (before + selected + after).isNotBlank()
+        }
+        _uiState.update { state ->
+            if (state.hasInputText == hasText) state else state.copy(hasInputText = hasText)
+        }
+    }
+
     private fun refreshSuggestions() {
         if (!themePreferences.config.value.enableWordSuggestions) {
             clearSuggestions()
@@ -554,6 +610,14 @@ class ScanKeysImeService :
         action()
         clearSuggestions()
         updateAutoCapitalize()
+        refreshHasInputText()
+    }
+
+    private fun onBackspacePressed() {
+        actionHandler.deleteBackward()
+        refreshSuggestions()
+        updateAutoCapitalize()
+        refreshHasInputText()
     }
 
     private fun onSuggestionSelected(suggestion: String) {
@@ -566,6 +630,7 @@ class ScanKeysImeService :
             )
         }
         updateAutoCapitalize()
+        refreshHasInputText()
     }
 
     private fun onCharacterTyped(char: String) {
@@ -587,6 +652,7 @@ class ScanKeysImeService :
             _uiState.update { it.copy(shiftState = ShiftState.OFF) }
         }
         refreshSuggestions()
+        refreshHasInputText()
     }
 
     private fun onAutoBarcodeDetected(rawValue: String, formatLabel: String) {
@@ -702,6 +768,7 @@ class ScanKeysImeService :
         }
         clearSuggestions()
         updateAutoCapitalize()
+        refreshHasInputText()
     }
 
     private fun refreshRecentScreenshot(editorInfo: EditorInfo? = currentInputEditorInfo) {
@@ -743,6 +810,15 @@ class ScanKeysImeService :
         themePreferences.setLastHandledScreenshotId(screenshot.id)
         _uiState.update { it.copy(recentScreenshot = null) }
         actionHandler.triggerKeyFeedback()
+    }
+
+    private fun onEmojiSelected(emoji: String) {
+        suppressNextSelectionSuggestions = true
+        actionHandler.commitText(emoji)
+        clearSuggestions()
+        val updatedRecents = themePreferences.recordEmojiUsed(emoji)
+        _uiState.update { it.copy(recentEmojis = updatedRecents) }
+        refreshHasInputText()
     }
 
     private fun commitScannedCode(rawValue: String, formatLabel: String) {
@@ -793,6 +869,7 @@ class ScanKeysImeService :
                 }
             }
             updateAutoCapitalize()
+            refreshHasInputText()
         }
 
         serviceScope.launch(Dispatchers.IO) {
@@ -813,12 +890,49 @@ class ScanKeysImeService :
         val colors = SBoardTheme.colors
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val bottomChinHeight = maxOf(navBarBottom, 36.dp)
+        val previewScope = rememberCoroutineScope()
+        var rootWidthPx by remember { mutableIntStateOf(0) }
+        var activeKeyPreview by remember { mutableStateOf<KeyPreviewState?>(null) }
+        var dismissPreviewJob by remember { mutableStateOf<Job?>(null) }
 
-        Column(
+        LaunchedEffect(state.mode, themeConfig.enableKeyPreviewPopup) {
+            if (!themeConfig.enableKeyPreviewPopup ||
+                (state.mode != KeyboardMode.TYPING && state.mode != KeyboardMode.SYMBOLS)
+            ) {
+                dismissPreviewJob?.cancel()
+                dismissPreviewJob = null
+                activeKeyPreview = null
+            }
+        }
+
+        val handleKeyPreviewChange: (KeyPreviewState?) -> Unit = { preview ->
+            if (!themeConfig.enableKeyPreviewPopup) {
+                dismissPreviewJob?.cancel()
+                dismissPreviewJob = null
+                activeKeyPreview = null
+            } else if (preview != null) {
+                dismissPreviewJob?.cancel()
+                dismissPreviewJob = null
+                activeKeyPreview = preview
+            } else {
+                dismissPreviewJob?.cancel()
+                dismissPreviewJob = previewScope.launch {
+                    delay(45L)
+                    activeKeyPreview = null
+                }
+            }
+        }
+
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.background)
+                .onSizeChanged { rootWidthPx = it.width }
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.background)
+            ) {
             TopUtilityBar(
                 isScannerActive = state.mode == KeyboardMode.SCANNER,
                 isHistoryActive = state.mode == KeyboardMode.HISTORY,
@@ -834,6 +948,7 @@ class ScanKeysImeService :
                 enableReverseQr = themeConfig.enableReverseQr,
                 enableAiAssistant = themeConfig.enableAiAssistant,
                 enableRecentScreenshot = themeConfig.enableRecentScreenshot,
+                hasInputText = state.hasInputText,
                 isManualScanMode = state.isManualScanMode,
                 autoEnterEnabled = state.autoEnterEnabled,
                 scanSuffix = themeConfig.scanSuffix,
@@ -842,6 +957,7 @@ class ScanKeysImeService :
                 smartQrChips = state.smartQrChips,
                 recentScreenshot = state.recentScreenshot,
                 recentScans = state.scanHistory.take(10),
+                recentEmojis = state.recentEmojis,
                 onScanClick = ::toggleScannerMode,
                 onToggleHistoryStrip = ::toggleHistoryStrip,
                 onToggleManualScanMode = ::toggleManualScanMode,
@@ -864,6 +980,7 @@ class ScanKeysImeService :
                     suppressNextSelectionSuggestions = true
                     actionHandler.commitText(chip.value)
                     clearSuggestions()
+                    refreshHasInputText()
                 },
                 onDismissSmartQr = {
                     _uiState.update { it.copy(smartQrChips = emptyList()) }
@@ -871,7 +988,9 @@ class ScanKeysImeService :
                 onRecentChipClick = { text ->
                     actionHandler.commitText(text)
                     clearSuggestions()
+                    refreshHasInputText()
                 },
+                onQuickEmojiClick = ::onEmojiSelected,
                 onHistoryClick = ::toggleHistoryMode,
                 onSettingsClick = {
                     actionHandler.openSettings()
@@ -890,11 +1009,7 @@ class ScanKeysImeService :
                                 commitDelimiterAction { actionHandler.commitText(digit) }
                             },
                             onShiftClick = ::onShiftTapped,
-                            onBackspaceClick = {
-                                actionHandler.deleteBackward()
-                                refreshSuggestions()
-                                updateAutoCapitalize()
-                            },
+                            onBackspaceClick = ::onBackspacePressed,
                             onSymbolsClick = ::toggleSymbolsMode,
                             onGlobeClick = { actionHandler.switchToNextIme() },
                             onSpaceClick = { commitDelimiterAction { actionHandler.handleSpaceTap() } },
@@ -902,7 +1017,8 @@ class ScanKeysImeService :
                                 actionHandler.moveCursor(steps)
                                 refreshSuggestions()
                             },
-                            onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } }
+                            onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } },
+                            onKeyPreviewChange = handleKeyPreviewChange
                         )
                     }
 
@@ -923,11 +1039,7 @@ class ScanKeysImeService :
                                 }
                                 actionHandler.triggerKeyFeedback()
                             },
-                            onBackspaceClick = {
-                                actionHandler.deleteBackward()
-                                refreshSuggestions()
-                                updateAutoCapitalize()
-                            },
+                            onBackspaceClick = ::onBackspacePressed,
                             onAbcClick = ::toggleSymbolsMode,
                             onNumpadClick = ::openNumpadMode,
                             onSpaceClick = { commitDelimiterAction { actionHandler.handleSpaceTap() } },
@@ -935,7 +1047,8 @@ class ScanKeysImeService :
                                 actionHandler.moveCursor(steps)
                                 refreshSuggestions()
                             },
-                            onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } }
+                            onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } },
+                            onKeyPreviewChange = handleKeyPreviewChange
                         )
                     }
 
@@ -957,11 +1070,7 @@ class ScanKeysImeService :
                                 }
                                 actionHandler.triggerKeyFeedback()
                             },
-                            onBackspaceClick = {
-                                actionHandler.deleteBackward()
-                                refreshSuggestions()
-                                updateAutoCapitalize()
-                            },
+                            onBackspaceClick = ::onBackspacePressed,
                             onSpaceClick = { commitDelimiterAction { actionHandler.handleSpaceTap() } },
                             onEnterClick = { commitDelimiterAction { actionHandler.performEnter() } }
                         )
@@ -970,11 +1079,8 @@ class ScanKeysImeService :
                     KeyboardMode.EMOJI -> {
                         EmojiPanel(
                             recentEmojis = state.recentEmojis,
-                            onEmojiClick = { emoji ->
-                                actionHandler.commitText(emoji)
-                                val updatedRecents = themePreferences.recordRecentEmoji(emoji)
-                                _uiState.update { it.copy(recentEmojis = updatedRecents) }
-                            },
+                            onEmojiClick = ::onEmojiSelected,
+                            onCategoryClick = { actionHandler.triggerKeyFeedback() },
                             onAbcClick = {
                                 _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
                                 actionHandler.triggerKeyFeedback()
@@ -982,11 +1088,13 @@ class ScanKeysImeService :
                             onSpaceClick = {
                                 actionHandler.commitText(
                                     text = " ",
-                                    soundEffect = AudioManager.FX_KEYPRESS_SPACEBAR
+                                    keyType = KeyFeedbackType.SPACE
                                 )
+                                refreshHasInputText()
                             },
                             onBackspaceClick = {
                                 actionHandler.deleteBackward()
+                                refreshHasInputText()
                             }
                         )
                     }
@@ -998,6 +1106,7 @@ class ScanKeysImeService :
                                 suppressNextSelectionSuggestions = true
                                 actionHandler.commitText(item.content)
                                 clearSuggestions()
+                                refreshHasInputText()
                             },
                             onTogglePin = { item ->
                                 serviceScope.launch(Dispatchers.IO) {
@@ -1017,6 +1126,7 @@ class ScanKeysImeService :
                             },
                             onClose = {
                                 _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
+                                actionHandler.triggerKeyFeedback()
                             }
                         )
                     }
@@ -1076,6 +1186,7 @@ class ScanKeysImeService :
                                         pendingManualCode = null
                                     )
                                 }
+                                actionHandler.triggerKeyFeedback()
                             },
                             onManualCapture = ::onManualCapture,
                             onRequestPermission = { actionHandler.openSettings() },
@@ -1089,6 +1200,7 @@ class ScanKeysImeService :
                             items = state.scanHistory,
                             onItemClick = { item ->
                                 actionHandler.commitText(item.content)
+                                refreshHasInputText()
                             },
                             onDeleteItem = { item ->
                                 serviceScope.launch(Dispatchers.IO) {
@@ -1102,6 +1214,7 @@ class ScanKeysImeService :
                             },
                             onClose = {
                                 _uiState.update { it.copy(mode = KeyboardMode.TYPING) }
+                                actionHandler.triggerKeyFeedback()
                             }
                         )
                     }
@@ -1114,6 +1227,67 @@ class ScanKeysImeService :
                     .fillMaxWidth()
                     .height(bottomChinHeight)
             )
+            }
+
+            val preview = activeKeyPreview
+            if (themeConfig.enableKeyPreviewPopup && preview != null && rootWidthPx > 0) {
+                KeyPreviewBubbleOverlay(
+                    preview = preview,
+                    containerWidthPx = rootWidthPx,
+                    modifier = Modifier.zIndex(20f)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun KeyPreviewBubbleOverlay(
+        preview: KeyPreviewState,
+        containerWidthPx: Int,
+        modifier: Modifier = Modifier
+    ) {
+        val colors = SBoardTheme.colors
+        val density = LocalDensity.current
+        val bubbleWidth = 52.dp
+        val bubbleHeight = 56.dp
+        val bubbleShape = RoundedCornerShape(12.dp)
+
+        val bubbleWidthPx = with(density) { bubbleWidth.toPx() }
+        val bubbleHeightPx = with(density) { bubbleHeight.toPx() }
+        val verticalGapPx = with(density) { 6.dp.toPx() }
+        val horizontalMarginPx = with(density) { 4.dp.toPx() }
+
+        val maxX = (containerWidthPx - bubbleWidthPx - horizontalMarginPx)
+            .coerceAtLeast(horizontalMarginPx)
+        val clampedX = (preview.anchorX + (preview.keyWidth - bubbleWidthPx) / 2f)
+            .coerceIn(horizontalMarginPx, maxX)
+            .roundToInt()
+        val clampedY = (preview.anchorY - bubbleHeightPx - verticalGapPx)
+            .coerceAtLeast(0f)
+            .roundToInt()
+
+        val bubbleBackground = if (colors.isLight) colors.keySurface else colors.keyPressed
+
+        Surface(
+            shape = bubbleShape,
+            color = bubbleBackground,
+            border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.45f)),
+            modifier = modifier
+                .offset { IntOffset(clampedX, clampedY) }
+                .size(width = bubbleWidth, height = bubbleHeight)
+                .shadow(6.dp, bubbleShape)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = preview.label,
+                    color = colors.textPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }

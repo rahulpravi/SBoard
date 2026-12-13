@@ -11,40 +11,42 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.text.InputType
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import com.scankeys.app.MainActivity
+import com.scankeys.app.ui.theme.SBoardThemeConfig
 import com.scankeys.app.ui.theme.ScanSuffix
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Semantic key category mapped to Android keyboard sound effects.
+ */
+enum class KeyFeedbackType(val soundEffect: Int) {
+    STANDARD(AudioManager.FX_KEYPRESS_STANDARD),
+    SPACE(AudioManager.FX_KEYPRESS_SPACEBAR),
+    DELETE(AudioManager.FX_KEYPRESS_DELETE),
+    ENTER(AudioManager.FX_KEYPRESS_RETURN)
+}
 
 /**
  * Encapsulates all InputConnection text editing, cursor movement,
  * IME switching, scan suffix handling, and audio/haptic feedback actions.
+ * Reads [settingsFlow] live on every keypress and scan so Setting changes apply immediately.
  */
 class ImeActionHandler(
-    private val service: InputMethodService
+    private val service: InputMethodService,
+    private val settingsFlow: StateFlow<SBoardThemeConfig>
 ) {
-    @Volatile
-    var vibrateOnKeypress: Boolean = true
-
-    @Volatile
-    var soundOnKeypress: Boolean = false
-
-    @Volatile
-    var beepOnScan: Boolean = true
-
-    @Volatile
-    var vibrateOnScan: Boolean = true
-
-    @Volatile
-    var enableDoubleSpacePeriod: Boolean = true
+    var inputView: View? = null
 
     private var lastSpaceTapElapsedMs: Long = 0L
 
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val manager = service.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-            manager?.defaultVibrator
+            service.getSystemService(VibratorManager::class.java)?.defaultVibrator
         } else {
             @Suppress("DEPRECATION")
             service.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
@@ -63,13 +65,13 @@ class ImeActionHandler(
     fun commitText(
         text: String,
         feedback: Boolean = true,
-        soundEffect: Int = AudioManager.FX_KEYPRESS_STANDARD
+        keyType: KeyFeedbackType = KeyFeedbackType.STANDARD
     ) {
         lastSpaceTapElapsedMs = 0L
         val ic = service.currentInputConnection ?: return
         ic.commitText(text, 1)
         if (feedback) {
-            triggerKeyFeedback(soundEffect)
+            triggerKeyFeedback(keyType)
         }
     }
 
@@ -80,7 +82,8 @@ class ImeActionHandler(
     fun handleSpaceTap() {
         val ic = service.currentInputConnection ?: return
         val now = SystemClock.elapsedRealtime()
-        val isDoubleTap = enableDoubleSpacePeriod && (now - lastSpaceTapElapsedMs) <= DOUBLE_SPACE_WINDOW_MS
+        val isDoubleTap = settingsFlow.value.enableDoubleSpacePeriod &&
+            (now - lastSpaceTapElapsedMs) <= DOUBLE_SPACE_WINDOW_MS
 
         if (isDoubleTap) {
             val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
@@ -88,14 +91,14 @@ class ImeActionHandler(
                 ic.deleteSurroundingText(1, 0)
                 ic.commitText(". ", 1)
                 lastSpaceTapElapsedMs = 0L
-                triggerKeyFeedback(AudioManager.FX_KEYPRESS_SPACEBAR)
+                triggerKeyFeedback(KeyFeedbackType.SPACE)
                 return
             }
         }
 
         ic.commitText(" ", 1)
         lastSpaceTapElapsedMs = now
-        triggerKeyFeedback(AudioManager.FX_KEYPRESS_SPACEBAR)
+        triggerKeyFeedback(KeyFeedbackType.SPACE)
     }
 
     /**
@@ -178,7 +181,7 @@ class ImeActionHandler(
         } finally {
             ic.endBatchEdit()
         }
-        triggerKeyFeedback(AudioManager.FX_KEYPRESS_STANDARD)
+        triggerKeyFeedback(KeyFeedbackType.STANDARD)
     }
 
     /**
@@ -226,7 +229,7 @@ class ImeActionHandler(
             ic.deleteSurroundingText(currentWord.length, 0)
         }
         ic.commitText("$suggestion ", 1)
-        triggerKeyFeedback(AudioManager.FX_KEYPRESS_STANDARD)
+        triggerKeyFeedback(KeyFeedbackType.STANDARD)
     }
 
     /**
@@ -242,7 +245,7 @@ class ImeActionHandler(
             ic.deleteSurroundingText(1, 0)
         }
         if (feedback) {
-            triggerKeyFeedback(AudioManager.FX_KEYPRESS_DELETE)
+            triggerKeyFeedback(KeyFeedbackType.DELETE)
         }
     }
 
@@ -271,7 +274,7 @@ class ImeActionHandler(
         }
 
         if (feedback) {
-            triggerKeyFeedback(AudioManager.FX_KEYPRESS_RETURN)
+            triggerKeyFeedback(KeyFeedbackType.ENTER)
         }
     }
 
@@ -290,13 +293,16 @@ class ImeActionHandler(
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
         }
-        vibrateKeypress()
+        if (settingsFlow.value.vibrateOnKeypress) {
+            vibrateKeypress()
+        }
     }
 
     /**
      * Switches to the next enabled system Input Method.
      */
     fun switchToNextIme() {
+        triggerKeyFeedback(KeyFeedbackType.STANDARD)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val switched = service.switchToNextInputMethod(false)
             if (switched) return
@@ -323,56 +329,97 @@ class ImeActionHandler(
     }
 
     /**
-     * Triggers keypress vibration and/or system keypress audio effect based on user settings.
+     * Triggers keypress vibration and/or explicit-volume system keypress sound live from settings.
      */
-    fun triggerKeyFeedback(soundEffect: Int = AudioManager.FX_KEYPRESS_STANDARD) {
-        vibrateKeypress()
-        if (soundOnKeypress) {
+    fun triggerKeyFeedback(keyType: KeyFeedbackType = KeyFeedbackType.STANDARD) {
+        val settings = settingsFlow.value
+        if (settings.vibrateOnKeypress) {
+            vibrateKeypress()
+        }
+        if (settings.soundOnKeypress) {
             runCatching {
-                audioManager?.playSoundEffect(soundEffect)
+                audioManager?.playSoundEffect(keyType.soundEffect, KEYPRESS_SOUND_VOLUME)
             }
         }
     }
 
     /**
-     * Triggers scan success beep and/or scan vibration based on user settings.
+     * Triggers scan success beep (STREAM_MUSIC) and/or strong scan vibration live from settings.
      */
     fun triggerScanSuccessFeedback() {
-        if (beepOnScan) {
-            runCatching {
-                val generator = toneGenerator ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).also {
-                    toneGenerator = it
-                }
-                generator.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-            }
+        val settings = settingsFlow.value
+        if (settings.beepOnScan) {
+            playScanBeep()
         }
-        if (vibrateOnScan) {
-            vibrateOnce(durationMs = 40L, amplitude = VibrationEffect.DEFAULT_AMPLITUDE)
+        if (settings.vibrateOnScan) {
+            vibrateScanPulse()
         }
     }
 
     fun release() {
+        inputView = null
         runCatching { toneGenerator?.release() }
         toneGenerator = null
     }
 
-    private fun vibrateKeypress() {
-        if (!vibrateOnKeypress) return
-        vibrateOnce(durationMs = 12L, amplitude = 60)
+    private fun playScanBeep() {
+        try {
+            val generator = toneGenerator ?: ToneGenerator(AudioManager.STREAM_MUSIC, 80).also {
+                toneGenerator = it
+            }
+            if (!generator.startTone(ToneGenerator.TONE_PROP_BEEP, 120)) {
+                runCatching { generator.release() }
+                toneGenerator = ToneGenerator(AudioManager.STREAM_MUSIC, 80).also { recreated ->
+                    recreated.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+                }
+            }
+        } catch (_: Throwable) {
+            runCatching { toneGenerator?.release() }
+            toneGenerator = null
+        }
     }
 
-    private fun vibrateOnce(durationMs: Long, amplitude: Int) {
-        val vib = vibrator ?: return
-        if (!vib.hasVibrator()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vib.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+    private fun vibrateKeypress() {
+        val vib = vibrator
+        if (vib != null && vib.hasVibrator()) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !vib.hasAmplitudeControl()) {
+                    vib.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+                } else {
+                    vib.vibrate(VibrationEffect.createOneShot(20L, 140))
+                }
+            }
         } else {
             @Suppress("DEPRECATION")
-            vib.vibrate(durationMs)
+            inputView?.performHapticFeedback(
+                HapticFeedbackConstants.KEYBOARD_TAP,
+                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+            )
+        }
+    }
+
+    private fun vibrateScanPulse() {
+        val vib = vibrator
+        if (vib != null && vib.hasVibrator()) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vib.vibrate(VibrationEffect.createOneShot(50L, 220))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(50L)
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            inputView?.performHapticFeedback(
+                HapticFeedbackConstants.KEYBOARD_TAP,
+                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+            )
         }
     }
 
     private companion object {
         const val DOUBLE_SPACE_WINDOW_MS = 450L
+        const val KEYPRESS_SOUND_VOLUME = 0.7f
     }
 }

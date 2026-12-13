@@ -1,15 +1,17 @@
 package com.scankeys.app.ui.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,10 +43,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scankeys.app.ime.KeyPreviewState
 import com.scankeys.app.ime.ShiftState
 import com.scankeys.app.ui.theme.SBoardTheme
 import kotlinx.coroutines.coroutineScope
@@ -74,6 +79,7 @@ fun QwertyKeyboard(
     onSpaceClick: () -> Unit,
     onCursorDrag: (Int) -> Unit,
     onEnterClick: () -> Unit,
+    onKeyPreviewChange: (KeyPreviewState?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
@@ -98,6 +104,7 @@ fun QwertyKeyboard(
                     superscript = digit,
                     onClick = { onCharacterClick(letter) },
                     onLongClick = { onDigitLongPress(digit) },
+                    onKeyPreviewChange = onKeyPreviewChange,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -119,6 +126,7 @@ fun QwertyKeyboard(
                     superscript = null,
                     onClick = { onCharacterClick(letter) },
                     onLongClick = null,
+                    onKeyPreviewChange = onKeyPreviewChange,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -156,6 +164,7 @@ fun QwertyKeyboard(
                     superscript = null,
                     onClick = { onCharacterClick(letter) },
                     onLongClick = null,
+                    onKeyPreviewChange = onKeyPreviewChange,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -181,6 +190,7 @@ fun QwertyKeyboard(
             onCursorDrag = onCursorDrag,
             onPeriodClick = { onCharacterClick(".") },
             onEnterClick = onEnterClick,
+            onKeyPreviewChange = onKeyPreviewChange,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
@@ -188,29 +198,25 @@ fun QwertyKeyboard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LetterKeyWithDigit(
     label: String,
     superscript: String?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    onKeyPreviewChange: (KeyPreviewState?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
-    val shape = RoundedCornerShape(8.dp)
-    val interactionSource = remember { MutableInteractionSource() }
 
-    Box(
+    PreviewableKey(
+        previewLabel = label,
+        longPressPreviewLabel = superscript,
+        backgroundColor = colors.keySurface,
+        onKeyPreviewChange = onKeyPreviewChange,
+        onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier
-            .clip(shape)
-            .background(colors.keySurface)
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = colors.textPrimary),
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
     ) {
         if (superscript != null) {
             Text(
@@ -231,6 +237,106 @@ fun LetterKeyWithDigit(
             modifier = Modifier.align(Alignment.Center)
         )
     }
+}
+
+/**
+ * Shared character/symbol key container tracking root layout bounds and press gestures
+ * so letter, punctuation, and symbol keys emit consistent preview bubble events.
+ */
+@Composable
+internal fun PreviewableKey(
+    previewLabel: String,
+    longPressPreviewLabel: String?,
+    backgroundColor: Color,
+    onKeyPreviewChange: (KeyPreviewState?) -> Unit,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = SBoardTheme.colors
+    val shape = RoundedCornerShape(8.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    var anchorX by remember { mutableFloatStateOf(0f) }
+    var anchorY by remember { mutableFloatStateOf(0f) }
+    var keyWidth by remember { mutableFloatStateOf(0f) }
+
+    val currentPreviewLabel by rememberUpdatedState(previewLabel)
+    val currentLongPressPreview by rememberUpdatedState(longPressPreviewLabel)
+    val currentOnPreviewChange by rememberUpdatedState(onKeyPreviewChange)
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val hasLongPress = onLongClick != null
+
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                anchorX = pos.x
+                anchorY = pos.y
+                keyWidth = coords.size.width.toFloat()
+            }
+            .clip(shape)
+            .background(backgroundColor)
+            .indication(
+                interactionSource = interactionSource,
+                indication = ripple(color = colors.textPrimary)
+            )
+            .pointerInput(hasLongPress) {
+                detectTapGestures(
+                    onPress = { pressOffset ->
+                        val press = PressInteraction.Press(pressOffset)
+                        interactionSource.tryEmit(press)
+                        if (keyWidth > 0f) {
+                            currentOnPreviewChange(
+                                KeyPreviewState(
+                                    label = currentPreviewLabel,
+                                    anchorX = anchorX,
+                                    anchorY = anchorY,
+                                    keyWidth = keyWidth
+                                )
+                            )
+                        }
+                        var released = false
+                        try {
+                            released = tryAwaitRelease()
+                        } finally {
+                            currentOnPreviewChange(null)
+                            interactionSource.tryEmit(
+                                if (released) {
+                                    PressInteraction.Release(press)
+                                } else {
+                                    PressInteraction.Cancel(press)
+                                }
+                            )
+                        }
+                    },
+                    onLongPress = if (hasLongPress) {
+                        {
+                            val digitPreview = currentLongPressPreview
+                            if (digitPreview != null && keyWidth > 0f) {
+                                currentOnPreviewChange(
+                                    KeyPreviewState(
+                                        label = digitPreview,
+                                        anchorX = anchorX,
+                                        anchorY = anchorY,
+                                        keyWidth = keyWidth
+                                    )
+                                )
+                            }
+                            currentOnLongClick?.invoke()
+                        }
+                    } else {
+                        null
+                    },
+                    onTap = {
+                        currentOnClick()
+                    }
+                )
+            },
+        content = content
+    )
 }
 
 @Composable
@@ -319,6 +425,7 @@ fun BottomControlRow(
     onCursorDrag: (Int) -> Unit,
     onPeriodClick: () -> Unit,
     onEnterClick: () -> Unit,
+    onKeyPreviewChange: (KeyPreviewState?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
@@ -355,6 +462,7 @@ fun BottomControlRow(
             PunctuationKey(
                 label = ",",
                 onClick = onCommaClick,
+                onKeyPreviewChange = onKeyPreviewChange,
                 modifier = Modifier
                     .weight(0.9f)
                     .fillMaxHeight()
@@ -382,6 +490,7 @@ fun BottomControlRow(
             PunctuationKey(
                 label = ",",
                 onClick = onCommaClick,
+                onKeyPreviewChange = onKeyPreviewChange,
                 modifier = Modifier
                     .weight(0.9f)
                     .fillMaxHeight()
@@ -426,6 +535,7 @@ fun BottomControlRow(
         PunctuationKey(
             label = ".",
             onClick = onPeriodClick,
+            onKeyPreviewChange = onKeyPreviewChange,
             modifier = Modifier
                 .weight(0.9f)
                 .fillMaxHeight()
@@ -449,22 +559,25 @@ fun BottomControlRow(
 private fun PunctuationKey(
     label: String,
     onClick: () -> Unit,
+    onKeyPreviewChange: (KeyPreviewState?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
-    Surface(
+    PreviewableKey(
+        previewLabel = label,
+        longPressPreviewLabel = null,
+        backgroundColor = colors.secondaryKey,
+        onKeyPreviewChange = onKeyPreviewChange,
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
-        color = colors.secondaryKey,
+        onLongClick = null,
         modifier = modifier
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = colors.textPrimary,
-                fontSize = 20.sp
-            )
-        }
+        Text(
+            text = label,
+            color = colors.textPrimary,
+            fontSize = 20.sp,
+            modifier = Modifier.align(Alignment.Center)
+        )
     }
 }
 

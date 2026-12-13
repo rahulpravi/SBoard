@@ -1,5 +1,11 @@
 package com.scankeys.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,8 +68,8 @@ import com.scankeys.app.ui.theme.ScanSuffix
  * - Row 1: Primary bar with feature-flagged icons (Emoji, Clipboard, Make QR, History, Settings),
  *   or merged scanner controls (Auto/Manual, Auto-Suffix, Flashlight) when scanner is active.
  * - Row 2: Smart unified strip (fixed 36.dp height while typing so the keyboard never jumps),
- *   showing Word Suggestions, Smart UPI/Wi-Fi QR Chips, Recent Scan Chips, or an empty Spacer;
- *   collapses to 0.dp when scanning or when both Word Suggestions and History Strip are off.
+ *   showing Word Suggestions, Recent Screenshot Chip, Smart UPI/Wi-Fi QR Chips,
+ *   Recent Scan Chips, or a Quick Emoji Strip fallback.
  */
 @Composable
 fun TopUtilityBar(
@@ -80,6 +87,7 @@ fun TopUtilityBar(
     enableReverseQr: Boolean,
     enableAiAssistant: Boolean,
     enableRecentScreenshot: Boolean,
+    hasInputText: Boolean,
     isManualScanMode: Boolean,
     autoEnterEnabled: Boolean,
     scanSuffix: ScanSuffix,
@@ -88,6 +96,7 @@ fun TopUtilityBar(
     smartQrChips: List<SmartQrChip>,
     recentScreenshot: RecentScreenshot?,
     recentScans: List<ScanHistoryEntity>,
+    recentEmojis: List<String>,
     onScanClick: () -> Unit,
     onToggleHistoryStrip: () -> Unit,
     onToggleManualScanMode: () -> Unit,
@@ -103,6 +112,7 @@ fun TopUtilityBar(
     onSmartQrChipClick: (SmartQrChip) -> Unit,
     onDismissSmartQr: () -> Unit,
     onRecentChipClick: (String) -> Unit,
+    onQuickEmojiClick: (String) -> Unit,
     onHistoryClick: () -> Unit,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -110,8 +120,14 @@ fun TopUtilityBar(
     val colors = SBoardTheme.colors
     val hasSmartQrChips = enableSmartQrParser && smartQrChips.isNotEmpty()
     val activeScreenshot = if (enableRecentScreenshot) recentScreenshot else null
-    val showRow2 = !isScannerActive &&
-        (enableWordSuggestions || showHistoryStrip || hasSmartQrChips || activeScreenshot != null)
+    val hasQuickEmojiFallback = enableEmojiPicker && recentEmojis.isNotEmpty()
+    val showRow2 = !isScannerActive && (
+        enableWordSuggestions ||
+            showHistoryStrip ||
+            hasSmartQrChips ||
+            activeScreenshot != null ||
+            hasQuickEmojiFallback
+    )
 
     Column(
         modifier = modifier
@@ -245,22 +261,20 @@ fun TopUtilityBar(
                             onClick = onClipboardClick
                         )
                     }
-                    if (enableReverseQr) {
-                        UtilityIconButton(
-                            icon = Icons.Rounded.QrCode2,
-                            contentDescription = "Text to QR",
-                            isActive = isQrGeneratorActive,
-                            onClick = onReverseQrClick
-                        )
-                    }
-                    if (enableAiAssistant) {
-                        UtilityIconButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            contentDescription = "AI rewrite",
-                            isActive = isAiActive,
-                            onClick = onAiClick
-                        )
-                    }
+                    AnimatedUtilityIconButton(
+                        visible = enableReverseQr && (hasInputText || isQrGeneratorActive),
+                        icon = Icons.Rounded.QrCode2,
+                        contentDescription = "Text to QR",
+                        isActive = isQrGeneratorActive,
+                        onClick = onReverseQrClick
+                    )
+                    AnimatedUtilityIconButton(
+                        visible = enableAiAssistant && (hasInputText || isAiActive),
+                        icon = Icons.Rounded.AutoAwesome,
+                        contentDescription = "AI rewrite",
+                        isActive = isAiActive,
+                        onClick = onAiClick
+                    )
                     UtilityIconButton(
                         icon = Icons.Rounded.History,
                         contentDescription = "Scan history",
@@ -383,6 +397,13 @@ fun TopUtilityBar(
                         }
                     }
 
+                    hasQuickEmojiFallback -> {
+                        QuickEmojiStrip(
+                            emojis = recentEmojis.take(9),
+                            onEmojiClick = onQuickEmojiClick
+                        )
+                    }
+
                     else -> {
                         // Reserve the 36.dp height when empty so keyboard height never shifts
                         Spacer(modifier = Modifier.fillMaxSize())
@@ -421,6 +442,30 @@ private fun ScannerTogglePill(
                 fontWeight = FontWeight.Medium
             )
         }
+    }
+}
+
+@Composable
+private fun RowScope.AnimatedUtilityIconButton(
+    visible: Boolean,
+    icon: ImageVector,
+    contentDescription: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(150)) +
+            expandHorizontally(animationSpec = tween(150)),
+        exit = fadeOut(animationSpec = tween(150)) +
+            shrinkHorizontally(animationSpec = tween(150))
+    ) {
+        UtilityIconButton(
+            icon = icon,
+            contentDescription = contentDescription,
+            isActive = isActive,
+            onClick = onClick
+        )
     }
 }
 
@@ -554,6 +599,36 @@ private fun RecentScreenshotPillChip(
                     contentDescription = "Dismiss screenshot",
                     tint = colors.textSecondary,
                     modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickEmojiStrip(
+    emojis: List<String>,
+    onEmojiClick: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        emojis.forEach { emoji ->
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onEmojiClick(emoji) }
+            ) {
+                Text(
+                    text = emoji,
+                    fontSize = 20.sp
                 )
             }
         }

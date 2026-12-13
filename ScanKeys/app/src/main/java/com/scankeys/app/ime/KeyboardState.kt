@@ -56,6 +56,16 @@ data class AiTargetSnapshot(
 )
 
 /**
+ * Coordinates and label for the floating keypress preview bubble inside the IME root box.
+ */
+data class KeyPreviewState(
+    val label: String,
+    val anchorX: Float,
+    val anchorY: Float,
+    val keyWidth: Float
+)
+
+/**
  * Immutable UI state for the ScanKeys IME surface.
  */
 data class KeyboardUiState(
@@ -79,5 +89,6 @@ data class KeyboardUiState(
     val isManualScanMode: Boolean = false,
     val pendingManualCode: String? = null,
     val pendingManualFormat: String = "BARCODE",
-    val hasCameraPermission: Boolean = false
+    val hasCameraPermission: Boolean = false,
+    val hasInputText: Boolean = false
 )

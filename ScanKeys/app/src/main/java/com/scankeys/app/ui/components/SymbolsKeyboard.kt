@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scankeys.app.ime.KeyPreviewState
 import com.scankeys.app.ime.SymbolPage
 import com.scankeys.app.ui.theme.SBoardTheme
 
@@ -42,6 +43,7 @@ fun SymbolsKeyboard(
     onSpaceClick: () -> Unit,
     onCursorDrag: (Int) -> Unit,
     onEnterClick: () -> Unit,
+    onKeyPreviewChange: (KeyPreviewState?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
@@ -67,6 +69,7 @@ fun SymbolsKeyboard(
                 SymbolKey(
                     label = symbol,
                     onClick = { onSymbolClick(symbol) },
+                    onKeyPreviewChange = onKeyPreviewChange,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -85,6 +88,7 @@ fun SymbolsKeyboard(
                 SymbolKey(
                     label = symbol,
                     onClick = { onSymbolClick(symbol) },
+                    onKeyPreviewChange = onKeyPreviewChange,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -121,6 +125,7 @@ fun SymbolsKeyboard(
                 SymbolKey(
                     label = symbol,
                     onClick = { onSymbolClick(symbol) },
+                    onKeyPreviewChange = onKeyPreviewChange,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -146,6 +151,7 @@ fun SymbolsKeyboard(
             onCursorDrag = onCursorDrag,
             onPeriodClick = { onSymbolClick(".") },
             onEnterClick = onEnterClick,
+            onKeyPreviewChange = onKeyPreviewChange,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
@@ -157,22 +163,25 @@ fun SymbolsKeyboard(
 private fun SymbolKey(
     label: String,
     onClick: () -> Unit,
+    onKeyPreviewChange: (KeyPreviewState?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
-    Surface(
+    PreviewableKey(
+        previewLabel = label,
+        longPressPreviewLabel = null,
+        backgroundColor = colors.keySurface,
+        onKeyPreviewChange = onKeyPreviewChange,
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
-        color = colors.keySurface,
+        onLongClick = null,
         modifier = modifier
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = colors.textPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Normal
-            )
-        }
+        Text(
+            text = label,
+            color = colors.textPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Normal,
+            modifier = Modifier.align(Alignment.Center)
+        )
     }
 }

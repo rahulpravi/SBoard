@@ -133,6 +133,7 @@ data class SBoardThemeConfig(
     val defaultManualScan: Boolean = false,
     val showHistoryStrip: Boolean = true,
     val enableWordSuggestions: Boolean = true,
+    val enableKeyPreviewPopup: Boolean = true,
     val enableEmojiPicker: Boolean = true,
     val enableSmartQrParser: Boolean = true,
     val enableClipboard: Boolean = true,
@@ -213,6 +214,10 @@ class ThemePreferences private constructor(context: Context) {
         prefs.edit().putBoolean(KEY_ENABLE_WORD_SUGGESTIONS, enabled).apply()
     }
 
+    fun setEnableKeyPreviewPopup(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLE_KEY_PREVIEW_POPUP, enabled).apply()
+    }
+
     fun setEnableEmojiPicker(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ENABLE_EMOJI_PICKER, enabled).apply()
     }
@@ -274,14 +279,21 @@ class ThemePreferences private constructor(context: Context) {
     }
 
     fun getRecentEmojis(): List<String> {
-        val raw = prefs.getString(KEY_RECENT_EMOJIS, null).orEmpty()
-        if (raw.isBlank()) return emptyList()
-        return raw.split("\u001F").filter { it.isNotEmpty() }
+        val raw = prefs.getString(KEY_RECENT_EMOJIS, null)
+        val source = if (raw.isNullOrBlank()) DEFAULT_RECENT_EMOJIS else raw
+        return source.split(",", "\u001F")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_RECENT_EMOJIS)
     }
 
-    fun recordRecentEmoji(emoji: String): List<String> {
-        val updated = (listOf(emoji) + getRecentEmojis().filterNot { it == emoji }).take(24)
-        prefs.edit().putString(KEY_RECENT_EMOJIS, updated.joinToString("\u001F")).apply()
+    fun recordEmojiUsed(emoji: String): List<String> {
+        val clean = emoji.trim()
+        if (clean.isEmpty()) return getRecentEmojis()
+        val updated = (listOf(clean) + getRecentEmojis().filterNot { it == clean })
+            .take(MAX_RECENT_EMOJIS)
+        prefs.edit().putString(KEY_RECENT_EMOJIS, updated.joinToString(",")).apply()
         return updated
     }
 
@@ -300,6 +312,7 @@ class ThemePreferences private constructor(context: Context) {
             defaultManualScan = prefs.getBoolean(KEY_DEFAULT_MANUAL_SCAN, false),
             showHistoryStrip = prefs.getBoolean(KEY_SHOW_HISTORY_STRIP, true),
             enableWordSuggestions = prefs.getBoolean(KEY_ENABLE_WORD_SUGGESTIONS, true),
+            enableKeyPreviewPopup = prefs.getBoolean(KEY_ENABLE_KEY_PREVIEW_POPUP, true),
             enableEmojiPicker = prefs.getBoolean(KEY_ENABLE_EMOJI_PICKER, true),
             enableSmartQrParser = prefs.getBoolean(KEY_ENABLE_SMART_QR_PARSER, true),
             enableClipboard = prefs.getBoolean(KEY_ENABLE_CLIPBOARD, true),
@@ -327,6 +340,7 @@ class ThemePreferences private constructor(context: Context) {
         private const val KEY_DEFAULT_MANUAL_SCAN = "default_manual_scan"
         private const val KEY_SHOW_HISTORY_STRIP = "show_history_strip"
         private const val KEY_ENABLE_WORD_SUGGESTIONS = "enable_word_suggestions"
+        private const val KEY_ENABLE_KEY_PREVIEW_POPUP = "enable_key_preview_popup"
         private const val KEY_ENABLE_EMOJI_PICKER = "enable_emoji_picker"
         private const val KEY_ENABLE_SMART_QR_PARSER = "enable_smart_qr_parser"
         private const val KEY_ENABLE_CLIPBOARD = "enable_clipboard"
@@ -340,6 +354,8 @@ class ThemePreferences private constructor(context: Context) {
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_MODEL = "ai_model"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
+        private const val DEFAULT_RECENT_EMOJIS = "😂,❤️,👍,😍,🙏,🔥,😊,😭,👌,🎉,✨,😅"
+        private const val MAX_RECENT_EMOJIS = 12
 
         @Volatile
         private var instance: ThemePreferences? = null

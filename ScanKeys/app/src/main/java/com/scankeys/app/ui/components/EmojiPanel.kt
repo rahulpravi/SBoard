@@ -87,6 +87,7 @@ private val EMOJI_MAP: Map<EmojiCategory, List<String>> = mapOf(
 fun EmojiPanel(
     recentEmojis: List<String>,
     onEmojiClick: (String) -> Unit,
+    onCategoryClick: () -> Unit = {},
     onAbcClick: () -> Unit,
     onSpaceClick: () -> Unit,
     onBackspaceClick: () -> Unit,
@@ -128,7 +129,10 @@ fun EmojiPanel(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (selected) colors.keyPressed else colors.background)
-                        .clickable { selectedCategory = category },
+                        .clickable {
+                            selectedCategory = category
+                            onCategoryClick()
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
