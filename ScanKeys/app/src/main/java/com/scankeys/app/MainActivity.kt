@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -95,6 +96,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.scankeys.app.data.AiConfig
 import com.scankeys.app.data.AiRewriteClient
 import com.scankeys.app.data.RecentScreenshotHelper
+import com.scankeys.app.ui.components.AboutScreen
+import com.scankeys.app.ui.components.resolveAppVersionName
 import com.scankeys.app.ui.theme.AccentColorPreset
 import com.scankeys.app.ui.theme.AiProvider
 import com.scankeys.app.ui.theme.KeyboardBaseTheme
@@ -118,6 +121,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var themePreferences: ThemePreferences
     private var activeTab by mutableStateOf(MainTab.SETUP)
+    private var showAboutScreen by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -127,10 +131,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeConfig by themePreferences.config.collectAsState()
             ScanKeysTheme(config = themeConfig) {
-                SyncSystemBars()
+                SyncSystemBars(isAboutOpen = showAboutScreen)
                 MainScreen(
                     activeTab = activeTab,
-                    onTabSelected = { activeTab = it },
+                    showAboutScreen = showAboutScreen,
+                    onTabSelected = {
+                        showAboutScreen = false
+                        activeTab = it
+                    },
+                    onOpenAbout = { showAboutScreen = true },
+                    onCloseAbout = { showAboutScreen = false },
                     themeConfig = themeConfig,
                     themePreferences = themePreferences
                 )
@@ -146,6 +156,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateTabFromIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true) {
+            showAboutScreen = false
             activeTab = MainTab.SETTINGS
         }
     }
@@ -156,19 +167,22 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SyncSystemBars() {
+private fun SyncSystemBars(isAboutOpen: Boolean) {
     val colors = SBoardTheme.colors
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val barBg = if (isAboutOpen) Color(0xFF0F1115) else colors.background
+            val navBg = if (isAboutOpen) Color(0xFF0F1115) else colors.secondaryKey
+            val useLightIcons = !isAboutOpen && colors.isLight
             @Suppress("DEPRECATION")
-            window.statusBarColor = colors.background.toArgb()
+            window.statusBarColor = barBg.toArgb()
             @Suppress("DEPRECATION")
-            window.navigationBarColor = colors.secondaryKey.toArgb()
+            window.navigationBarColor = navBg.toArgb()
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = colors.isLight
-                isAppearanceLightNavigationBars = colors.isLight
+                isAppearanceLightStatusBars = useLightIcons
+                isAppearanceLightNavigationBars = useLightIcons
             }
         }
     }
@@ -177,72 +191,87 @@ private fun SyncSystemBars() {
 @Composable
 private fun MainScreen(
     activeTab: MainTab,
+    showAboutScreen: Boolean,
     onTabSelected: (MainTab) -> Unit,
+    onOpenAbout: () -> Unit,
+    onCloseAbout: () -> Unit,
     themeConfig: SBoardThemeConfig,
     themePreferences: ThemePreferences
 ) {
     val colors = SBoardTheme.colors
 
     Scaffold(
-        containerColor = colors.background,
+        containerColor = if (showAboutScreen) Color(0xFF0F1115) else colors.background,
         bottomBar = {
-            NavigationBar(
-                containerColor = colors.secondaryKey,
-                tonalElevation = 0.dp
-            ) {
-                NavigationBarItem(
-                    selected = activeTab == MainTab.SETUP,
-                    onClick = { onTabSelected(MainTab.SETUP) },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Checklist,
-                            contentDescription = "Setup"
+            if (!showAboutScreen) {
+                NavigationBar(
+                    containerColor = colors.secondaryKey,
+                    tonalElevation = 0.dp
+                ) {
+                    NavigationBarItem(
+                        selected = activeTab == MainTab.SETUP,
+                        onClick = { onTabSelected(MainTab.SETUP) },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Checklist,
+                                contentDescription = "Setup"
+                            )
+                        },
+                        label = { Text("Setup", fontWeight = FontWeight.Medium) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = colors.onAccent,
+                            selectedTextColor = colors.textPrimary,
+                            indicatorColor = colors.accent,
+                            unselectedIconColor = colors.textSecondary,
+                            unselectedTextColor = colors.textSecondary
                         )
-                    },
-                    label = { Text("Setup", fontWeight = FontWeight.Medium) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = colors.onAccent,
-                        selectedTextColor = colors.textPrimary,
-                        indicatorColor = colors.accent,
-                        unselectedIconColor = colors.textSecondary,
-                        unselectedTextColor = colors.textSecondary
                     )
-                )
-                NavigationBarItem(
-                    selected = activeTab == MainTab.SETTINGS,
-                    onClick = { onTabSelected(MainTab.SETTINGS) },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Settings"
+                    NavigationBarItem(
+                        selected = activeTab == MainTab.SETTINGS,
+                        onClick = { onTabSelected(MainTab.SETTINGS) },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings"
+                            )
+                        },
+                        label = { Text("Settings", fontWeight = FontWeight.Medium) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = colors.onAccent,
+                            selectedTextColor = colors.textPrimary,
+                            indicatorColor = colors.accent,
+                            unselectedIconColor = colors.textSecondary,
+                            unselectedTextColor = colors.textSecondary
                         )
-                    },
-                    label = { Text("Settings", fontWeight = FontWeight.Medium) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = colors.onAccent,
-                        selectedTextColor = colors.textPrimary,
-                        indicatorColor = colors.accent,
-                        unselectedIconColor = colors.textSecondary,
-                        unselectedTextColor = colors.textSecondary
                     )
-                )
+                }
             }
         }
     ) { innerPadding ->
-        when (activeTab) {
-            MainTab.SETUP -> SetupTab(
+        if (showAboutScreen) {
+            AboutScreen(
+                onBack = onCloseAbout,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             )
+        } else {
+            when (activeTab) {
+                MainTab.SETUP -> SetupTab(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
 
-            MainTab.SETTINGS -> SettingsTab(
-                themeConfig = themeConfig,
-                themePreferences = themePreferences,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            )
+                MainTab.SETTINGS -> SettingsTab(
+                    themeConfig = themeConfig,
+                    themePreferences = themePreferences,
+                    onOpenAbout = onOpenAbout,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
         }
     }
 }
@@ -563,11 +592,13 @@ private fun SetupStepCard(
 private fun SettingsTab(
     themeConfig: SBoardThemeConfig,
     themePreferences: ThemePreferences,
+    onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = SBoardTheme.colors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val versionName = remember(context) { resolveAppVersionName(context) }
     var hasScreenshotPermission by remember {
         mutableStateOf(RecentScreenshotHelper.hasMediaPermission(context))
     }
@@ -831,6 +862,38 @@ private fun SettingsTab(
             themeConfig = themeConfig,
             themePreferences = themePreferences
         )
+
+        // About section
+        SettingsSectionCard(title = "ABOUT") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenAbout)
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "About SBoard",
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Version $versionName • Open source & privacy-first",
+                        color = colors.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Open About SBoard",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
     }
 }
 
