@@ -186,7 +186,7 @@ fun QrGeneratorPanel(
     }
 }
 
-private fun generateQrBitmap(content: String, sizePx: Int): ImageBitmap? {
+internal fun generateQrBitmap(content: String, sizePx: Int): ImageBitmap? {
     return runCatching {
         val hints = mapOf(EncodeHintType.MARGIN to 1)
         val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)

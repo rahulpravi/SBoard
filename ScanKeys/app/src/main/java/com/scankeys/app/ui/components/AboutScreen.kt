@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,32 +22,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scankeys.app.R
 import com.scankeys.app.ui.theme.SBoardTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val ObsidianBackground = Color(0xFF0F1115)
 private val ObsidianCard = Color(0xFF171A21)
@@ -66,6 +72,7 @@ private val ObsidianBodyText = Color(0xFFD0D5DF)
 
 private const val GITHUB_REPO_URL = "https://github.com/rahulpravi/SBoard"
 private const val GITHUB_ISSUES_URL = "https://github.com/rahulpravi/SBoard/issues"
+private const val BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/rahulpravi5"
 private const val SHARE_TEXT =
     "Check out SBoard — a fast, privacy-first Android keyboard with a built-in QR & barcode scanner: https://github.com/rahulpravi/SBoard"
 
@@ -81,6 +88,7 @@ fun AboutScreen(
     val context = LocalContext.current
     val colors = SBoardTheme.colors
     val versionName = remember(context) { resolveAppVersionName(context) }
+    var showQrDialog by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
@@ -182,7 +190,7 @@ fun AboutScreen(
                     Spacer(modifier = Modifier.height(2.dp))
 
                     Button(
-                        onClick = { openExternalUrl(context, GITHUB_REPO_URL) },
+                        onClick = { openExternalUrl(context, BUY_ME_A_COFFEE_URL) },
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
@@ -192,14 +200,8 @@ fun AboutScreen(
                             .fillMaxWidth()
                             .height(46.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Star on GitHub",
+                            text = "☕ Buy me a coffee",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -212,6 +214,15 @@ fun AboutScreen(
                 MicroSectionHeader("FREE WAYS TO HELP")
 
                 AboutActionCard(
+                    icon = Icons.Rounded.Star,
+                    iconTint = Color(0xFFF59E0B),
+                    iconContainerColor = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                    title = "Star on GitHub",
+                    subtitle = "github.com/rahulpravi/SBoard",
+                    onClick = { openExternalUrl(context, GITHUB_REPO_URL) }
+                )
+
+                AboutActionCard(
                     icon = Icons.Rounded.Share,
                     iconTint = Color(0xFF10B981),
                     iconContainerColor = Color(0xFF10B981).copy(alpha = 0.14f),
@@ -222,76 +233,82 @@ fun AboutScreen(
 
                 AboutActionCard(
                     icon = Icons.Rounded.BugReport,
-                    iconTint = Color(0xFFF59E0B),
-                    iconContainerColor = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                    iconTint = Color(0xFFEF4444),
+                    iconContainerColor = Color(0xFFEF4444).copy(alpha = 0.14f),
                     title = "Report a bug",
                     subtitle = "Help make SBoard better",
                     onClick = { openExternalUrl(context, GITHUB_ISSUES_URL) }
                 )
-
-                AboutActionCard(
-                    icon = Icons.Rounded.Code,
-                    iconTint = Color(0xFF3B82F6),
-                    iconContainerColor = Color(0xFF3B82F6).copy(alpha = 0.14f),
-                    title = "View source code",
-                    subtitle = "github.com/rahulpravi/SBoard",
-                    onClick = { openExternalUrl(context, GITHUB_REPO_URL) }
-                )
             }
 
-            // Support placeholder section
+            // Where to support section
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MicroSectionHeader("SUPPORT")
+                MicroSectionHeader("WHERE TO SUPPORT")
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(ObsidianCard, RoundedCornerShape(18.dp))
-                        .drawBehind {
-                            val radiusPx = 18.dp.toPx()
-                            drawRoundRect(
-                                color = ObsidianBorder,
-                                cornerRadius = CornerRadius(radiusPx, radiusPx),
-                                style = Stroke(
-                                    width = 1.2.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
-                                )
-                            )
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.dp, ObsidianBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        Row(
                             modifier = Modifier
-                                .size(40.dp)
-                                .background(
-                                    colors.accent.copy(alpha = 0.12f),
-                                    RoundedCornerShape(12.dp)
-                                )
+                                .weight(1f)
+                                .clickable { openExternalUrl(context, BUY_ME_A_COFFEE_URL) }
+                                .padding(start = 14.dp, top = 13.dp, bottom = 13.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Favorite,
-                                contentDescription = null,
-                                tint = colors.accent.copy(alpha = 0.85f),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(
+                                        Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                            ) {
+                                Text(
+                                    text = "☕",
+                                    fontSize = 19.sp
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Buy Me a Coffee",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "buymeacoffee.com/rahulpravi5",
+                                    color = ObsidianMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "More ways to support — Coming soon",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Optional ways to support development will appear here",
-                                color = ObsidianMuted,
-                                fontSize = 12.sp
-                            )
+
+                        Surface(
+                            onClick = { showQrDialog = true },
+                            shape = CircleShape,
+                            color = Color(0xFF222733),
+                            border = BorderStroke(1.dp, ObsidianBorder),
+                            modifier = Modifier
+                                .padding(end = 14.dp)
+                                .size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QrCode2,
+                                    contentDescription = "Show Buy Me a Coffee QR code",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -351,6 +368,111 @@ fun AboutScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
     }
+
+    if (showQrDialog) {
+        SupportQrDialog(
+            onOpenLink = {
+                showQrDialog = false
+                openExternalUrl(context, BUY_ME_A_COFFEE_URL)
+            },
+            onDismiss = { showQrDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun SupportQrDialog(
+    onOpenLink: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = SBoardTheme.colors
+    val qrBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = BUY_ME_A_COFFEE_URL) {
+        value = withContext(Dispatchers.Default) {
+            generateQrBitmap(BUY_ME_A_COFFEE_URL, sizePx = 512)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianCard,
+        shape = RoundedCornerShape(22.dp),
+        titleContentColor = Color.White,
+        textContentColor = ObsidianBodyText,
+        title = {
+            Text(
+                text = "☕ Buy Me a Coffee",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    modifier = Modifier.size(210.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bitmap = qrBitmap
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = "Buy Me a Coffee QR code",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = "Generating QR...",
+                                color = Color.DarkGray,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Scan to open buymeacoffee.com/rahulpravi5",
+                    color = ObsidianMuted,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onOpenLink) {
+                Text(
+                    text = "Open Link",
+                    color = ObsidianBodyText,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
+                )
+            ) {
+                Text(
+                    text = "Done",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    )
 }
 
 @Composable
